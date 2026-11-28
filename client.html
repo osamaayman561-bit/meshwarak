@@ -116,6 +116,11 @@ input {
   color: #00e676;
   margin-top: 6px;
 }
+.min-fare-note {
+  font-size: 12px;
+  color: #facc15;
+  margin-top: 6px;
+}
 .btn-request {
   background-color: #e94560;
   color: #ffffff;
@@ -159,7 +164,7 @@ input {
 
     <label for="dropoffInput">تحديد الوجهة</label>
     <div class="row">
-      <input id="dropoffInput" type="text" placeholder="اكتب اسم المنطقة أو الشارع ثم اضغط بحث">
+      <input id="dropoffInput" type="text" placeholder="اكتب اسم المنطقة أو الشارع ثم اضغط بحث" onkeydown="if(event.key==='Enter') searchDestination()">
       <button type="button" class="btn btn-small" onclick="searchDestination()">بحث</button>
     </div>
 
@@ -171,14 +176,15 @@ input {
     </div>
     <div class="hint">اكتب الوجهة واضغط "بحث"، أو اختر مكان سريع، أو اضغط على الخريطة.</div>
 
-    <!-- التسعيرة التلقائية (8 جنيه للكيلو) -->
+    <!-- التسعيرة التلقائية -->
     <div class="price-box">
-      <div>المسافة التقريبية: <strong id="distanceText">0.0 كم</strong> • سعر الكيلو: <strong>8 جنيه</strong></div>
+      <div>المسافة التقريبية: <strong id="distanceText">0.0 كم</strong> • سعر الكيلو: <strong id="rateText">10 جنيه</strong></div>
       <div class="price-highlight">التسعيرة المقترحة: <span id="calculatedFare">0</span> جنيه</div>
+      <div id="discountLimitText" class="min-fare-note">أقل سعر مسموح للتفاوض: 0 جنيه</div>
     </div>
 
-    <label for="customFareInput">الأجرة (يمكنك تعديلها للتفاوض)</label>
-    <input id="customFareInput" type="number" placeholder="تظهر تلقائياً (8 جنيه/كم)">
+    <label for="customFareInput">الأجرة (يمكنك تعديلها في حدود المسموح)</label>
+    <input id="customFareInput" type="number" placeholder="تظهر تلقائياً" onchange="validateCustomFare()">
 
     <button type="button" class="btn btn-request" onclick="sendRideRequest()">تأكيد وطلب المشوار</button>
   </div>
@@ -191,10 +197,11 @@ input {
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-const RATE_PER_KM = 8;
 let map, pickupMarker, dropoffMarker, driverMarker, routeLine;
 let pickupCoords = null;
 let dropoffCoords = null;
+let currentSuggestedFare = 0;
+let currentMinAllowedFare = 0;
 
 function initMap() {
   map = L.map('map').setView([29.9602, 31.2569], 13);
@@ -312,6 +319,31 @@ function haversineKm(c1, c2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+function calculateFareRules(km) {
+  // سعر الكيلو: 8 جنيه لو 20 كم أو أكتر، و10 جنيه لو أقل من 20 كم
+  const ratePerKm = km >= 20 ? 8 : 10;
+  const suggestedFare = Math.round(km * ratePerKm);
+
+  // أقصى نزول مسموح: 50 جنيه لو >= 20 كم، و20 جنيه لو من 10 لـ 19 كم
+  let maxDiscount = 0;
+  if (km >= 20) {
+    maxDiscount = 50;
+  } else if (km >= 10) {
+    maxDiscount = 20;
+  } else {
+    maxDiscount = 10;
+  }
+
+  const minAllowedFare = Math.max(ratePerKm, suggestedFare - maxDiscount);
+
+  return {
+    ratePerKm,
+    suggestedFare,
+    maxDiscount,
+    minAllowedFare
+  };
+}
+
 function updateDistanceAndFare() {
   if (!pickupCoords || !dropoffCoords) return;
 
@@ -323,19 +355,39 @@ function updateDistanceAndFare() {
     [dropoffCoords.lat, dropoffCoords.lng]
   ], { color: '#38bdf8', weight: 4, dashArray: '6, 6' }).addTo(map);
 
-  const km = haversineKm(pickupCoords, dropoffCoords);
-  const roadApproxKm = Math.max(1, km * 1.25);
-  const fare = Math.round(roadApproxKm * RATE_PER_KM);
+  const straightKm = haversineKm(pickupCoords, dropoffCoords);
+  const roadApproxKm = Number(Math.max(1, straightKm * 1.25).toFixed(1));
+
+  const rules = calculateFareRules(roadApproxKm);
+  currentSuggestedFare = rules.suggestedFare;
+  currentMinAllowedFare = rules.minAllowedFare;
 
   document.getElementById('distanceText').textContent = `${roadApproxKm.toFixed(1)} كم`;
-  document.getElementById('calculatedFare').textContent = fare;
-  document.getElementById('customFareInput').value = fare;
+  document.getElementById('rateText').textContent = `${rules.ratePerKm} جنيه`;
+  document.getElementById('calculatedFare').textContent = rules.suggestedFare;
+  document.getElementById('customFareInput').value = rules.suggestedFare;
+  document.getElementById('customFareInput').min = rules.minAllowedFare;
+
+  document.getElementById('discountLimitText').textContent =
+    `أقصى نزول مسموح: ${rules.maxDiscount} جنيه (أقل سعر: ${rules.minAllowedFare} جنيه)`;
+}
+
+function validateCustomFare() {
+  const input = document.getElementById('customFareInput');
+  let val = Number(input.value);
+
+  if (!val || val < currentMinAllowedFare) {
+    alert(`أقصى نزول مسموح لهذا المشوار هو أقل سعر (${currentMinAllowedFare} جنيه).`);
+    input.value = currentMinAllowedFare;
+    return currentMinAllowedFare;
+  }
+  return val;
 }
 
 function sendRideRequest() {
   const pickup = document.getElementById('pickupInput').value.trim();
   const dropoff = document.getElementById('dropoffInput').value.trim();
-  const fare = Number(document.getElementById('customFareInput').value);
+  const fare = validateCustomFare();
 
   if (!pickup || !dropoff || !fare) {
     alert('تأكد من تحديد موقعك والوجهة والسعر.');
@@ -347,6 +399,8 @@ function sendRideRequest() {
     dropoff,
     pickupCoords,
     dropoffCoords,
+    suggestedFare: currentSuggestedFare,
+    minAllowedFare: currentMinAllowedFare,
     fare,
     status: 'بانتظار قبول الكابتن وبدء التتبع المباشر',
     driverLocation: null
@@ -365,7 +419,7 @@ function loadSavedRide() {
   document.getElementById('statusBox').innerHTML = `
     <div><strong>من:</strong> ${ride.pickup}</div>
     <div><strong>إلى:</strong> ${ride.dropoff}</div>
-    <div><strong>الأجرة:</strong> ${ride.fare} جنيه</div>
+    <div><strong>الأجرة المتفق عليها/المقترحة:</strong> ${ride.fare} جنيه</div>
     <div><strong>الحالة:</strong> ${ride.status}</div>
   `;
 
