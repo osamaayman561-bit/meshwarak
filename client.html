@@ -40,6 +40,7 @@ h1 {
   border-radius: 14px;
   border: 1px solid #cbd5e1;
   margin-bottom: 12px;
+  background-color: #e2e8f0;
   z-index: 1;
 }
 .card {
@@ -94,7 +95,8 @@ input:focus {
   color: #ffffff;
   white-space: nowrap;
 }
-.price-box {
+.fare-section {
+  display: none;
   background-color: #fef2f2;
   border: 1px solid #fca5a5;
   border-radius: 12px;
@@ -118,6 +120,7 @@ input:focus {
   width: 100%;
   padding: 13px;
   font-size: 16px;
+  margin-top: 8px;
 }
 .hint {
   font-size: 12px;
@@ -143,25 +146,25 @@ input:focus {
       <input id="pickupInput" type="text" placeholder="جاري تحديد موقعك المباشر...">
       <button type="button" class="btn btn-gps" onclick="locateMe()">موقعي</button>
     </div>
-    <div class="hint">يتم تحديد موقعك تلقائياً، أو اضغط "موقعي" لتحديثه.</div>
+    <div class="hint">يتم تحديد موقعك تلقائياً، أو اضغط "موقعي".</div>
 
-    <label for="dropoffInput">تحديد الوجهة</label>
+    <label for="dropoffInput">تحديد الوجهة (أي عنوان في مصر)</label>
     <div class="row">
-      <input id="dropoffInput" type="text" placeholder="اكتب اسم المنطقة أو الشارع ثم اضغط بحث" onkeydown="if(event.key==='Enter') searchDestination()">
+      <input id="dropoffInput" type="text" placeholder="مثال: 80 شارع مدحت صالح الغربية" onkeydown="if(event.key==='Enter') searchDestination()">
       <button type="button" class="btn btn-search" onclick="searchDestination()">بحث</button>
     </div>
-    <div class="hint">اكتب الوجهة واضغط "بحث"، أو انقر مباشرة على الخريطة لاختيارها.</div>
+    <div class="hint">اكتب العنوان واضغط "بحث" ليظهر على الخريطة، أو اضغط مباشرة على الخريطة.</div>
 
-    <!-- التسعيرة التلقائية -->
-    <div class="price-box">
-      <div class="price-highlight">التسعيرة المقترحة: <span id="calculatedFare">0</span> جنيه</div>
+    <!-- تظهر التسعيرة عند الطلب -->
+    <div id="fareSection" class="fare-section">
+      <div class="price-highlight">السعر المقترح: <span id="calculatedFare">0</span> جنيه</div>
       <div id="discountLimitText" class="min-fare-note">أقل سعر مسموح للتفاوض: 0 جنيه</div>
+
+      <label for="customFareInput" style="margin-top:10px;">الأجرة (يمكنك تعديلها في حدود المسموح)</label>
+      <input id="customFareInput" type="number" onchange="validateCustomFare()">
     </div>
 
-    <label for="customFareInput">الأجرة (يمكنك تعديلها في حدود المسموح)</label>
-    <input id="customFareInput" type="number" placeholder="تظهر تلقائياً" onchange="validateCustomFare()">
-
-    <button type="button" class="btn btn-request" onclick="sendRideRequest()">تأكيد وطلب المشوار</button>
+    <button id="mainActionBtn" type="button" class="btn btn-request" onclick="handleRideButton()">طلب مشوار وحساب السعر</button>
   </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -171,13 +174,35 @@ let pickupCoords = null;
 let dropoffCoords = null;
 let currentSuggestedFare = 0;
 let currentMinAllowedFare = 0;
+let fareShown = false;
 
 function initMap() {
-  map = L.map('map').setView([29.9602, 31.2569], 13);
+  map = L.map('map', {
+    center: [30.0444, 31.2357],
+    zoom: 12
+  });
 
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  const primaryLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+    subdomains: 'abcd',
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap &copy; CARTO'
+  });
+
+  const fallbackLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
     attribution: '&copy; OpenStreetMap'
-  }).addTo(map);
+  });
+
+  primaryLayer.on('tileerror', function() {
+    if (!map.hasLayer(fallbackLayer)) {
+      fallbackLayer.addTo(map);
+    }
+  });
+
+  primaryLayer.addTo(map);
+
+  setTimeout(() => map.invalidateSize(), 250);
+  setTimeout(() => map.invalidateSize(), 900);
 
   map.on('click', async function(e) {
     const lat = e.latlng.lat;
@@ -190,5 +215,224 @@ function initMap() {
 }
 
 function locateMe() {
-  const
-  
+  const input = document.getElementById('pickupInput');
+  input.value = 'جاري تحديد موقعك المباشر...';
+
+  if (!navigator.geolocation) {
+    input.value = 'المتصفح لا يدعم تحديد الموقع المباشر';
+    return;
+  }
+
+  navigator.geolocation.getCurrentPosition(
+    async function(pos) {
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      pickupCoords = { lat, lng };
+
+      if (!pickupMarker) {
+        pickupMarker = L.marker([lat, lng]).addTo(map).bindPopup('موقعي المباشر').openPopup();
+      } else {
+        pickupMarker.setLatLng([lat, lng]);
+      }
+
+      map.setView([lat, lng], 15);
+      map.invalidateSize();
+      const address = await reverseGeocode(lat, lng);
+      input.value = address || `موقعي (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+      if (fareShown && dropoffCoords) {
+        calculateAndShowFare();
+      }
+    },
+    function() {
+      input.value = 'تعذر التقاط GPS - تأكد من تفعيل الموقع';
+    },
+    { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 }
+  );
+}
+
+async function reverseGeocode(lat, lng) {
+  try {
+    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&accept-language=ar`);
+    const data = await res.json();
+    return data.display_name ? data.display_name.split(',').slice(0, 3).join(' - ') : '';
+  } catch (e) {
+    return '';
+  }
+}
+
+async function queryNominatim(text) {
+  const url = `https://nominatim.openstreetmap.org/search?format=json&countrycodes=eg&q=${encodeURIComponent(text)}&accept-language=ar&limit=1`;
+  const res = await fetch(url);
+  return await res.json();
+}
+
+async function searchDestination() {
+  const rawQuery = document.getElementById('dropoffInput').value.trim();
+  if (!rawQuery) {
+    alert('اكتب اسم الشارع أو المنطقة أولاً.');
+    return;
+  }
+
+  try {
+    // 1) البحث المباشر بالعنوان الكامل (مثل: 80 شارع مدحت صالح الغربية)
+    let results = await queryNominatim(rawQuery);
+
+    // 2) إذا لم يجد برقم العقار في البداية، يجرب البحث باسم الشارع والمنطقة بدون الرقم
+    if (!results || results.length === 0) {
+      const withoutNumber = rawQuery.replace(/^\d+\s*/, '').trim();
+      if (withoutNumber && withoutNumber !== rawQuery) {
+        results = await queryNominatim(withoutNumber);
+      }
+    }
+
+    if (!results || results.length === 0) {
+      alert('لم يتم العثور على العنوان بالظبط، جرب كتابة اسم الشارع والمدينة (مثلاً: شارع مدحت صالح طنطا) أو اضغط على الخريطة.');
+      return;
+    }
+
+    const place = results[0];
+    const lat = parseFloat(place.lat);
+    const lng = parseFloat(place.lon);
+    const shortName = place.display_name.split(',').slice(0, 3).join(' - ');
+    setDropoff(lat, lng, shortName);
+    map.setView([lat, lng], 16);
+  } catch (e) {
+    alert('حدث خطأ أثناء البحث عن العنوان.');
+  }
+}
+
+function setDropoff(lat, lng, labelText) {
+  dropoffCoords = { lat, lng };
+  document.getElementById('dropoffInput').value = labelText;
+
+  if (!dropoffMarker) {
+    dropoffMarker = L.marker([lat, lng]).addTo(map).bindPopup('الوجهة').openPopup();
+  } else {
+    dropoffMarker.setLatLng([lat, lng]);
+  }
+
+  drawRouteLine();
+  if (fareShown && pickupCoords) {
+    calculateAndShowFare();
+  }
+}
+
+function drawRouteLine() {
+  if (!pickupCoords || !dropoffCoords) return;
+  if (routeLine) {
+    map.removeLayer(routeLine);
+  }
+  routeLine = L.polyline([
+    [pickupCoords.lat, pickupCoords.lng],
+    [dropoffCoords.lat, dropoffCoords.lng]
+  ], { color: '#dc2626', weight: 4, dashArray: '6, 6' }).addTo(map);
+}
+
+function haversineKm(c1, c2) {
+  const R = 6371;
+  const dLat = (c2.lat - c1.lat) * Math.PI / 180;
+  const dLng = (c2.lng - c1.lng) * Math.PI / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(c1.lat * Math.PI / 180) * Math.cos(c2.lat * Math.PI / 180) *
+    Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function calculateFareRules(km) {
+  const ratePerKm = km >= 20 ? 8 : 10;
+  const suggestedFare = Math.round(km * ratePerKm);
+
+  let maxDiscount = 0;
+  if (km >= 20) {
+    maxDiscount = 50;
+  } else if (km >= 10) {
+    maxDiscount = 20;
+  } else {
+    maxDiscount = 10;
+  }
+
+  const minAllowedFare = Math.max(ratePerKm, suggestedFare - maxDiscount);
+
+  return {
+    ratePerKm,
+    suggestedFare,
+    maxDiscount,
+    minAllowedFare
+  };
+}
+
+function calculateAndShowFare() {
+  if (!pickupCoords || !dropoffCoords) {
+    alert('تأكد من تحديد موقعك والوجهة على الخريطة أولاً.');
+    return false;
+  }
+
+  drawRouteLine();
+  const straightKm = haversineKm(pickupCoords, dropoffCoords);
+  const roadApproxKm = Number(Math.max(1, straightKm * 1.25).toFixed(1));
+
+  const rules = calculateFareRules(roadApproxKm);
+  currentSuggestedFare = rules.suggestedFare;
+  currentMinAllowedFare = rules.minAllowedFare;
+
+  document.getElementById('calculatedFare').textContent = rules.suggestedFare;
+  document.getElementById('customFareInput').value = rules.suggestedFare;
+  document.getElementById('customFareInput').min = rules.minAllowedFare;
+  document.getElementById('discountLimitText').textContent =
+    `أقصى نزول مسموح: ${rules.maxDiscount} جنيه (أقل سعر: ${rules.minAllowedFare} جنيه)`;
+
+  document.getElementById('fareSection').style.display = 'block';
+  document.getElementById('mainActionBtn').textContent = 'تأكيد وإرسال الطلب';
+  fareShown = true;
+  return true;
+}
+
+function validateCustomFare() {
+  const input = document.getElementById('customFareInput');
+  let val = Number(input.value);
+
+  if (!val || val < currentMinAllowedFare) {
+    alert(`أقصى نزول مسموح لهذا المشوار هو أقل سعر (${currentMinAllowedFare} جنيه).`);
+    input.value = currentMinAllowedFare;
+    return currentMinAllowedFare;
+  }
+  return val;
+}
+
+function handleRideButton() {
+  if (!fareShown) {
+    calculateAndShowFare();
+    return;
+  }
+
+  const pickup = document.getElementById('pickupInput').value.trim();
+  const dropoff = document.getElementById('dropoffInput').value.trim();
+  const fare = validateCustomFare();
+
+  if (!pickup || !dropoff || !fare) {
+    alert('تأكد من تحديد موقعك والوجهة والسعر.');
+    return;
+  }
+
+  const ride = {
+    pickup,
+    dropoff,
+    pickupCoords,
+    dropoffCoords,
+    suggestedFare: currentSuggestedFare,
+    minAllowedFare: currentMinAllowedFare,
+    fare,
+    status: 'بانتظار قبول الكابتن وبدء التتبع المباشر',
+    driverLocation: null
+  };
+
+  localStorage.setItem('meshwarak_live_ride', JSON.stringify(ride));
+  alert(`تم تأكيد طلب المشوار بأجرة ${fare} جنيه بنجاح!`);
+}
+
+window.addEventListener('load', initMap);
+</script>
+</body>
+                                                                               </html>
+                                                                               
