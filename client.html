@@ -34,7 +34,7 @@ h1 {
   font-weight: bold;
 }
 #map {
-  height: 290px;
+  height: 280px;
   width: 100%;
   border-radius: 14px;
   border: 1px solid #334155;
@@ -58,13 +58,12 @@ label {
 .row {
   display: flex;
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 input {
   width: 100%;
   padding: 10px;
   border-radius: 8px;
-  border: none;
   box-sizing: border-box;
   font-size: 14px;
   background-color: #0f172a;
@@ -89,6 +88,21 @@ input {
   color: #000000;
   white-space: nowrap;
 }
+.quick-places {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.chip {
+  background-color: #0f172a;
+  color: #cbd5e1;
+  border: 1px solid #475569;
+  border-radius: 20px;
+  padding: 5px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
 .price-box {
   background-color: #0f172a;
   border: 1px solid #00e676;
@@ -97,10 +111,10 @@ input {
   margin: 12px 0;
 }
 .price-highlight {
-  font-size: 20px;
+  font-size: 22px;
   font-weight: bold;
   color: #00e676;
-  margin-top: 4px;
+  margin-top: 6px;
 }
 .btn-request {
   background-color: #e94560;
@@ -112,7 +126,7 @@ input {
 .hint {
   font-size: 12px;
   color: #94a3b8;
-  margin-top: -4px;
+  margin-top: 2px;
   margin-bottom: 10px;
 }
 .status-box {
@@ -145,10 +159,17 @@ input {
 
     <label for="dropoffInput">تحديد الوجهة</label>
     <div class="row">
-      <input id="dropoffInput" type="text" placeholder="اكتب اسم المكان أو اضغط على الخريطة">
+      <input id="dropoffInput" type="text" placeholder="اكتب اسم المنطقة أو الشارع ثم اضغط بحث">
       <button type="button" class="btn btn-small" onclick="searchDestination()">بحث</button>
     </div>
-    <div class="hint">اكتب الوجهة واضغط "بحث"، أو انقر مباشرة على الخريطة لاختيارها.</div>
+
+    <div class="quick-places">
+      <span class="chip" onclick="quickSearch('رمسيس القاهرة')">رمسيس</span>
+      <span class="chip" onclick="quickSearch('المعادي القاهرة')">المعادي</span>
+      <span class="chip" onclick="quickSearch('مدينة نصر القاهرة')">مدينة نصر</span>
+      <span class="chip" onclick="quickSearch('مصر الجديدة القاهرة')">مصر الجديدة</span>
+    </div>
+    <div class="hint">اكتب الوجهة واضغط "بحث"، أو اختر مكان سريع، أو اضغط على الخريطة.</div>
 
     <!-- التسعيرة التلقائية (8 جنيه للكيلو) -->
     <div class="price-box">
@@ -174,18 +195,19 @@ const RATE_PER_KM = 8;
 let map, pickupMarker, dropoffMarker, driverMarker, routeLine;
 let pickupCoords = null;
 let dropoffCoords = null;
-let pickingMode = 'dropoff'; // 'pickup' or 'dropoff'
 
 function initMap() {
-  // نقطة افتراضية على القاهرة في حال تأخر الـ GPS
   map = L.map('map').setView([29.9602, 31.2569], 13);
 
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '&copy; OpenStreetMap'
   }).addTo(map);
 
-  map.on('click', function(e) {
-    setDropoff(e.latlng.lat, e.latlng.lng, `نقطة على الخريطة (${e.latlng.lat.toFixed(4)}, ${e.latlng.lng.toFixed(4)})`);
+  map.on('click', async function(e) {
+    const lat = e.latlng.lat;
+    const lng = e.latlng.lng;
+    const placeName = await reverseGeocode(lat, lng);
+    setDropoff(lat, lng, placeName || `نقطة على الخريطة (${lat.toFixed(4)}, ${lng.toFixed(4)})`);
   });
 
   locateMe();
@@ -227,12 +249,17 @@ function locateMe() {
 
 async function reverseGeocode(lat, lng) {
   try {
-    const res = await fetch(`https://nominatim.co/reverse?format=json&lat=${lat}&lon=${lng}&accept-language=ar`);
+    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&accept-language=ar`);
     const data = await res.json();
     return data.display_name ? data.display_name.split(',').slice(0, 3).join(' - ') : '';
   } catch (e) {
     return '';
   }
+}
+
+function quickSearch(place) {
+  document.getElementById('dropoffInput').value = place;
+  searchDestination();
 }
 
 async function searchDestination() {
@@ -297,7 +324,6 @@ function updateDistanceAndFare() {
   ], { color: '#38bdf8', weight: 4, dashArray: '6, 6' }).addTo(map);
 
   const km = haversineKm(pickupCoords, dropoffCoords);
-  // معامل بسيط لتقريب المسافة الفعلية للطرق عن الخط المستقيم
   const roadApproxKm = Math.max(1, km * 1.25);
   const fare = Math.round(roadApproxKm * RATE_PER_KM);
 
@@ -365,5 +391,4 @@ function loadSavedRide() {
 window.onload = initMap;
 </script>
 </body>
-      </html>
-      
+</html>
