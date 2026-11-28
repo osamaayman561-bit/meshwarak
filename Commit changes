@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>مشوارك • واجهة العميل</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+body {
+  font-family: Arial, sans-serif;
+  background-color: #0f172a;
+  color: #f8fafc;
+  margin: 0;
+  padding: 14px;
+}
+.top-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+h1 {
+  margin: 0;
+  font-size: 20px;
+  color: #e94560;
+}
+.btn-back {
+  background-color: #334155;
+  color: #ffffff;
+  text-decoration: none;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: bold;
+}
+#map {
+  height: 290px;
+  width: 100%;
+  border-radius: 14px;
+  border: 1px solid #334155;
+  margin-bottom: 12px;
+  z-index: 1;
+}
+.card {
+  background-color: #1e293b;
+  border-radius: 14px;
+  padding: 15px;
+  margin-bottom: 12px;
+  border: 1px solid #334155;
+}
+label {
+  display: block;
+  font-size: 14px;
+  font-weight: bold;
+  margin-bottom: 6px;
+  color: #e2e8f0;
+}
+.row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+input {
+  width: 100%;
+  padding: 10px;
+  border-radius: 8px;
+  border: none;
+  box-sizing: border-box;
+  font-size: 14px;
+  background-color: #0f172a;
+  color: #ffffff;
+  border: 1px solid #475569;
+}
+.btn {
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: none;
+  font-weight: bold;
+  cursor: pointer;
+  font-size: 14px;
+}
+.btn-small {
+  background-color: #38bdf8;
+  color: #000000;
+  white-space: nowrap;
+}
+.btn-gps {
+  background-color: #00e676;
+  color: #000000;
+  white-space: nowrap;
+}
+.price-box {
+  background-color: #0f172a;
+  border: 1px solid #00e676;
+  border-radius: 12px;
+  padding: 12px;
+  margin: 12px 0;
+}
+.price-highlight {
+  font-size: 20px;
+  font-weight: bold;
+  color: #00e676;
+  margin-top: 4px;
+}
+.btn-request {
+  background-color: #e94560;
+  color: #ffffff;
+  width: 100%;
+  padding: 13px;
+  font-size: 16px;
+}
+.hint {
+  font-size: 12px;
+  color: #94a3b8;
+  margin-top: -4px;
+  margin-bottom: 10px;
+}
+.status-box {
+  background-color: #0f172a;
+  border-radius: 10px;
+  padding: 12px;
+  font-size: 14px;
+  line-height: 1.7;
+  border: 1px solid #334155;
+}
+</style>
+</head>
+<body>
+  <div class="top-bar">
+    <h1>مشوارك • طلب مشوار</h1>
+    <a href="index.html" class="btn-back">الرئيسية</a>
+  </div>
+
+  <!-- الخريطة في الأعلى -->
+  <div id="map"></div>
+
+  <!-- موقعي المباشر وتحديد الوجهة -->
+  <div class="card">
+    <label for="pickupInput">موقعي المباشر</label>
+    <div class="row">
+      <input id="pickupInput" type="text" placeholder="جاري تحديد موقعك المباشر...">
+      <button type="button" class="btn btn-gps" onclick="locateMe()">موقعي</button>
+    </div>
+    <div class="hint">يتم تحديد موقعك تلقائياً، أو اضغط "موقعي" لتحديثه.</div>
+
+    <label for="dropoffInput">تحديد الوجهة</label>
+    <div class="row">
+      <input id="dropoffInput" type="text" placeholder="اكتب اسم المكان أو اضغط على الخريطة">
+      <button type="button" class="btn btn-small" onclick="searchDestination()">بحث</button>
+    </div>
+    <div class="hint">اكتب الوجهة واضغط "بحث"، أو انقر مباشرة على الخريطة لاختيارها.</div>
+
+    <!-- التسعيرة التلقائية (8 جنيه للكيلو) -->
+    <div class="price-box">
+      <div>المسافة التقريبية: <strong id="distanceText">0.0 كم</strong> • سعر الكيلو: <strong>8 جنيه</strong></div>
+      <div class="price-highlight">التسعيرة المقترحة: <span id="calculatedFare">0</span> جنيه</div>
+    </div>
+
+    <label for="customFareInput">الأجرة (يمكنك تعديلها للتفاوض)</label>
+    <input id="customFareInput" type="number" placeholder="تظهر تلقائياً (8 جنيه/كم)">
+
+    <button type="button" class="btn btn-request" onclick="sendRideRequest()">تأكيد وطلب المشوار</button>
+  </div>
+
+  <!-- حالة المشوار وتتبع الكابتن -->
+  <div class="card">
+    <label>حالة المشوار وتتبع الكابتن</label>
+    <div id="statusBox" class="status-box">لم يتم إرسال طلب مشوار بعد.</div>
+  </div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const RATE_PER_KM = 8;
+let map, pickupMarker, dropoffMarker, driverMarker, routeLine;
+let pickupCoords = null;
+let dropoffCoords = null;
+let pickingMode = 'dropoff'; // 'pickup' or 'dropoff'
+
+function initMap() {
+  // نقطة افتراضية على القاهرة في حال تأخر الـ GPS
+  map = L.map('map').setView([29.9602, 31.2569], 13);
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap'
+  }).addTo(map);
+
+  map.on('click', function(e) {
+    setDropoff(e.latlng.lat, e.latlng.lng, `نقطة على الخريطة (${e.latlng.lat.toFixed(4)}, ${e.latlng.lng.toFixed(4)})`);
+  });
+
+  locateMe();
+  loadSavedRide();
+}
+
+function locateMe() {
+  const input = document.getElementById('pickupInput');
+  input.value = 'جاري تحديد موقعك المباشر...';
+
+  if (!navigator.geolocation) {
+    input.value = 'المتصفح لا يدعم تحديد الموقع المباشر';
+    return;
+  }
+
+  navigator.geolocation.getCurrentPosition(
+    async function(pos) {
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      pickupCoords = { lat, lng };
+
+      if (!pickupMarker) {
+        pickupMarker = L.marker([lat, lng]).addTo(map).bindPopup('موقعي المباشر').openPopup();
+      } else {
+        pickupMarker.setLatLng([lat, lng]);
+      }
+
+      map.setView([lat, lng], 15);
+      const address = await reverseGeocode(lat, lng);
+      input.value = address || `موقعي (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+      updateDistanceAndFare();
+    },
+    function() {
+      input.value = 'تعذر التقاط GPS - تأكد من تفعيل الموقع';
+    },
+    { enableHighAccuracy: true, timeout: 10000 }
+  );
+}
+
+async function reverseGeocode(lat, lng) {
+  try {
+    const res = await fetch(`https://nominatim.co/reverse?format=json&lat=${lat}&lon=${lng}&accept-language=ar`);
+    const data = await res.json();
+    return data.display_name ? data.display_name.split(',').slice(0, 3).join(' - ') : '';
+  } catch (e) {
+    return '';
+  }
+}
+
+async function searchDestination() {
+  const query = document.getElementById('dropoffInput').value.trim();
+  if (!query) {
+    alert('اكتب اسم الوجهة أولاً.');
+    return;
+  }
+
+  try {
+    const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&accept-language=ar&limit=1`);
+    const results = await res.json();
+    if (!results || results.length === 0) {
+      alert('لم يتم العثور على المكان، جرّب اسم أوضح أو اختره من الخريطة.');
+      return;
+    }
+
+    const place = results[0];
+    const lat = parseFloat(place.lat);
+    const lng = parseFloat(place.lon);
+    const shortName = place.display_name.split(',').slice(0, 3).join(' - ');
+    setDropoff(lat, lng, shortName);
+    map.setView([lat, lng], 14);
+  } catch (e) {
+    alert('حدث خطأ أثناء البحث عن الوجهة.');
+  }
+}
+
+function setDropoff(lat, lng, labelText) {
+  dropoffCoords = { lat, lng };
+  document.getElementById('dropoffInput').value = labelText;
+
+  if (!dropoffMarker) {
+    dropoffMarker = L.marker([lat, lng]).addTo(map).bindPopup('الوجهة').openPopup();
+  } else {
+    dropoffMarker.setLatLng([lat, lng]);
+  }
+
+  updateDistanceAndFare();
+}
+
+function haversineKm(c1, c2) {
+  const R = 6371;
+  const dLat = (c2.lat - c1.lat) * Math.PI / 180;
+  const dLng = (c2.lng - c1.lng) * Math.PI / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(c1.lat * Math.PI / 180) * Math.cos(c2.lat * Math.PI / 180) *
+    Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function updateDistanceAndFare() {
+  if (!pickupCoords || !dropoffCoords) return;
+
+  if (routeLine) {
+    map.removeLayer(routeLine);
+  }
+  routeLine = L.polyline([
+    [pickupCoords.lat, pickupCoords.lng],
+    [dropoffCoords.lat, dropoffCoords.lng]
+  ], { color: '#38bdf8', weight: 4, dashArray: '6, 6' }).addTo(map);
+
+  const km = haversineKm(pickupCoords, dropoffCoords);
+  // معامل بسيط لتقريب المسافة الفعلية للطرق عن الخط المستقيم
+  const roadApproxKm = Math.max(1, km * 1.25);
+  const fare = Math.round(roadApproxKm * RATE_PER_KM);
+
+  document.getElementById('distanceText').textContent = `${roadApproxKm.toFixed(1)} كم`;
+  document.getElementById('calculatedFare').textContent = fare;
+  document.getElementById('customFareInput').value = fare;
+}
+
+function sendRideRequest() {
+  const pickup = document.getElementById('pickupInput').value.trim();
+  const dropoff = document.getElementById('dropoffInput').value.trim();
+  const fare = Number(document.getElementById('customFareInput').value);
+
+  if (!pickup || !dropoff || !fare) {
+    alert('تأكد من تحديد موقعك والوجهة والسعر.');
+    return;
+  }
+
+  const ride = {
+    pickup,
+    dropoff,
+    pickupCoords,
+    dropoffCoords,
+    fare,
+    status: 'بانتظار قبول الكابتن وبدء التتبع المباشر',
+    driverLocation: null
+  };
+
+  localStorage.setItem('meshwarak_live_ride', JSON.stringify(ride));
+  loadSavedRide();
+  alert('تم إرسال طلب المشوار بنجاح!');
+}
+
+function loadSavedRide() {
+  const raw = localStorage.getItem('meshwarak_live_ride');
+  if (!raw) return;
+  const ride = JSON.parse(raw);
+
+  document.getElementById('statusBox').innerHTML = `
+    <div><strong>من:</strong> ${ride.pickup}</div>
+    <div><strong>إلى:</strong> ${ride.dropoff}</div>
+    <div><strong>الأجرة:</strong> ${ride.fare} جنيه</div>
+    <div><strong>الحالة:</strong> ${ride.status}</div>
+  `;
+
+  if (ride.driverLocation) {
+    const { lat, lng, moving } = ride.driverLocation;
+    if (!driverMarker) {
+      driverMarker = L.circleMarker([lat, lng], {
+        radius: 10,
+        color: '#00e676',
+        fillColor: '#00e676',
+        fillOpacity: 0.9
+      }).addTo(map).bindPopup('الكابتن الآن');
+    } else {
+      driverMarker.setLatLng([lat, lng]);
+    }
+
+    document.getElementById('statusBox').innerHTML += `
+      <div><strong>حركة الكابتن:</strong> ${moving ? 'يتحرك الآن باتجاهك' : 'متوقف حالياً'}</div>
+    `;
+  }
+}
+
+window.onload = initMap;
+</script>
+</body>
+      </html>
+      
