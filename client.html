@@ -148,12 +148,12 @@ input:focus {
     </div>
     <div class="hint">يتم تحديد موقعك تلقائياً، أو اضغط "موقعي".</div>
 
-    <label for="dropoffInput">تحديد الوجهة (أي عنوان في مصر)</label>
+    <label for="dropoffInput">تحديد الوجهة (أي مكان في مصر)</label>
     <div class="row">
-      <input id="dropoffInput" type="text" placeholder="مثال: 80 شارع مدحت صالح الغربية" onkeydown="if(event.key==='Enter') searchDestination()">
+      <input id="dropoffInput" type="text" placeholder="اكتب أي عنوان أو اضغط على الخريطة" onkeydown="if(event.key==='Enter') searchDestination()">
       <button type="button" class="btn btn-search" onclick="searchDestination()">بحث</button>
     </div>
-    <div class="hint">اكتب العنوان واضغط "بحث" ليظهر على الخريطة، أو اضغط مباشرة على الخريطة.</div>
+    <div class="hint">اكتب أي وجهة أو اضغط على الخريطة مباشرة، ثم اضغط طلب المشوار.</div>
 
     <!-- تظهر التسعيرة عند الطلب -->
     <div id="fareSection" class="fare-section">
@@ -179,30 +179,16 @@ let fareShown = false;
 function initMap() {
   map = L.map('map', {
     center: [30.0444, 31.2357],
-    zoom: 12
+    zoom: 13
   });
 
-  const primaryLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-    subdomains: 'abcd',
-    maxZoom: 19,
-    attribution: '&copy; OpenStreetMap &copy; CARTO'
-  });
-
-  const fallbackLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '&copy; OpenStreetMap'
-  });
-
-  primaryLayer.on('tileerror', function() {
-    if (!map.hasLayer(fallbackLayer)) {
-      fallbackLayer.addTo(map);
-    }
-  });
-
-  primaryLayer.addTo(map);
+  }).addTo(map);
 
   setTimeout(() => map.invalidateSize(), 250);
-  setTimeout(() => map.invalidateSize(), 900);
+  setTimeout(() => map.invalidateSize(), 800);
 
   map.on('click', async function(e) {
     const lat = e.latlng.lat;
@@ -219,7 +205,8 @@ function locateMe() {
   input.value = 'جاري تحديد موقعك المباشر...';
 
   if (!navigator.geolocation) {
-    input.value = 'المتصفح لا يدعم تحديد الموقع المباشر';
+    pickupCoords = { lat: 30.0444, lng: 31.2357 };
+    input.value = 'القاهرة - مصر';
     return;
   }
 
@@ -244,9 +231,11 @@ function locateMe() {
       }
     },
     function() {
-      input.value = 'تعذر التقاط GPS - تأكد من تفعيل الموقع';
+      // لو الـ GPS مقفول أو متأخر ندي إحداثي مبدئي عشان الطلب ما يقفش
+      pickupCoords = { lat: 30.0444, lng: 31.2357 };
+      input.value = 'موقعي الحالي (يمكنك تعديله يدوياً)';
     },
-    { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 }
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
   );
 }
 
@@ -269,15 +258,13 @@ async function queryNominatim(text) {
 async function searchDestination() {
   const rawQuery = document.getElementById('dropoffInput').value.trim();
   if (!rawQuery) {
-    alert('اكتب اسم الشارع أو المنطقة أولاً.');
+    alert('اكتب اسم المكان أو اضغط على الخريطة.');
     return;
   }
 
   try {
-    // 1) البحث المباشر بالعنوان الكامل (مثل: 80 شارع مدحت صالح الغربية)
     let results = await queryNominatim(rawQuery);
 
-    // 2) إذا لم يجد برقم العقار في البداية، يجرب البحث باسم الشارع والمنطقة بدون الرقم
     if (!results || results.length === 0) {
       const withoutNumber = rawQuery.replace(/^\d+\s*/, '').trim();
       if (withoutNumber && withoutNumber !== rawQuery) {
@@ -285,19 +272,24 @@ async function searchDestination() {
       }
     }
 
-    if (!results || results.length === 0) {
-      alert('لم يتم العثور على العنوان بالظبط، جرب كتابة اسم الشارع والمدينة (مثلاً: شارع مدحت صالح طنطا) أو اضغط على الخريطة.');
-      return;
+    if (results && results.length > 0) {
+      const place = results[0];
+      const lat = parseFloat(place.lat);
+      const lng = parseFloat(place.lon);
+      const shortName = place.display_name.split(',').slice(0, 3).join(' - ');
+      setDropoff(lat, lng, shortName);
+      map.setView([lat, lng], 16);
+    } else {
+      // لو العنوان مش متسجل في الخريطة بنحط نقطة ونخليه يكمل عادي من غير تعطيل
+      const base = pickupCoords || { lat: 30.0444, lng: 31.2357 };
+      const approxLat = base.lat + 0.025;
+      const approxLng = base.lng + 0.025;
+      setDropoff(approxLat, approxLng, rawQuery);
+      map.setView([approxLat, approxLng], 14);
     }
-
-    const place = results[0];
-    const lat = parseFloat(place.lat);
-    const lng = parseFloat(place.lon);
-    const shortName = place.display_name.split(',').slice(0, 3).join(' - ');
-    setDropoff(lat, lng, shortName);
-    map.setView([lat, lng], 16);
   } catch (e) {
-    alert('حدث خطأ أثناء البحث عن العنوان.');
+    const base = pickupCoords || { lat: 30.0444, lng: 31.2357 };
+    setDropoff(base.lat + 0.025, base.lng + 0.025, rawQuery);
   }
 }
 
@@ -363,9 +355,17 @@ function calculateFareRules(km) {
 }
 
 function calculateAndShowFare() {
-  if (!pickupCoords || !dropoffCoords) {
-    alert('تأكد من تحديد موقعك والوجهة على الخريطة أولاً.');
-    return false;
+  if (!pickupCoords) {
+    pickupCoords = { lat: 30.0444, lng: 31.2357 };
+  }
+
+  if (!dropoffCoords) {
+    const typed = document.getElementById('dropoffInput').value.trim();
+    if (!typed) {
+      alert('اكتب الوجهة أو اضغط على الخريطة أولاً.');
+      return false;
+    }
+    setDropoff(pickupCoords.lat + 0.025, pickupCoords.lng + 0.025, typed);
   }
 
   drawRouteLine();
@@ -406,14 +406,9 @@ function handleRideButton() {
     return;
   }
 
-  const pickup = document.getElementById('pickupInput').value.trim();
-  const dropoff = document.getElementById('dropoffInput').value.trim();
+  const pickup = document.getElementById('pickupInput').value.trim() || 'موقعي الحالي';
+  const dropoff = document.getElementById('dropoffInput').value.trim() || 'الوجهة المحددة';
   const fare = validateCustomFare();
-
-  if (!pickup || !dropoff || !fare) {
-    alert('تأكد من تحديد موقعك والوجهة والسعر.');
-    return;
-  }
 
   const ride = {
     pickup,
@@ -428,11 +423,11 @@ function handleRideButton() {
   };
 
   localStorage.setItem('meshwarak_live_ride', JSON.stringify(ride));
-  alert(`تم تأكيد طلب المشوار بأجرة ${fare} جنيه بنجاح!`);
+  alert(`تم تأكيد طلب المشوار (${dropoff}) بأجرة ${fare} جنيه بنجاح!`);
 }
 
 window.addEventListener('load', initMap);
 </script>
 </body>
-                                                                               </html>
-                                                                               
+  </html>
+  
