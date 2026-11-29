@@ -34,14 +34,32 @@ h1 {
   font-weight: bold;
   border: 1px solid #cbd5e1;
 }
+.map-wrapper {
+  position: relative;
+  margin-bottom: 12px;
+}
 #map {
   height: 290px;
   width: 100%;
   border-radius: 14px;
   border: 1px solid #cbd5e1;
-  margin-bottom: 12px;
   background-color: #e2e8f0;
   z-index: 1;
+}
+.btn-reload-map {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  z-index: 500;
+  background-color: #ffffff;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: bold;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
 }
 .card {
   background-color: #ffffff;
@@ -165,7 +183,10 @@ input:focus {
   </div>
 
   <!-- الخريطة في الأعلى -->
-  <div id="map"></div>
+  <div class="map-wrapper">
+    <div id="map"></div>
+    <button type="button" class="btn-reload-map" onclick="switchTileSource(true)">تحديث الخريطة</button>
+  </div>
 
   <!-- موقعي المباشر وتحديد الوجهة -->
   <div class="card">
@@ -210,7 +231,7 @@ input:focus {
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-let map, pickupMarker, dropoffMarker, routeLine;
+let map, currentTileLayer, pickupMarker, dropoffMarker, routeLine;
 let pickupCoords = null;
 let dropoffCoords = null;
 let selectedType = 'normal';
@@ -219,20 +240,68 @@ let quotesData = {
   vip: { fare: 0, minFare: 0, maxDiscount: 0 }
 };
 let fareShown = false;
+let tileSourceIndex = 0;
+let loadedTilesCount = 0;
+
+const tileSources = [
+  'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+  'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+  'https://mt1.google.com/vt/lyrs=m&hl=ar&x={x}&y={y}&z={z}'
+];
+
+function applyTileLayer(url) {
+  if (!map) return;
+  if (currentTileLayer) {
+    map.removeLayer(currentTileLayer);
+  }
+  loadedTilesCount = 0;
+  currentTileLayer = L.tileLayer(url, {
+    maxZoom: 19,
+    attribution: '&copy; OpenStreetMap'
+  });
+  currentTileLayer.on('tileload', function() {
+    loadedTilesCount++;
+  });
+  currentTileLayer.on('tileerror', function() {
+    if (loadedTilesCount === 0) {
+      switchTileSource(false);
+    }
+  });
+  currentTileLayer.addTo(map);
+}
+
+function switchTileSource(manual) {
+  if (!map) return;
+  tileSourceIndex = (tileSourceIndex + 1) % tileSources.length;
+  applyTileLayer(tileSources[tileSourceIndex]);
+  map.invalidateSize();
+  if (manual) {
+    setTimeout(() => map.invalidateSize(), 200);
+  }
+}
 
 function initMap() {
+  if (typeof L === 'undefined') {
+    document.getElementById('map').innerHTML = '<div style="padding:20px;text-align:center;color:#64748b;">تعذر تحميل مكتبة الخريطة، تأكد من الاتصال بالإنترنت ثم أعد التحميل.</div>';
+    return;
+  }
+
   map = L.map('map', {
     center: [30.0444, 31.2357],
     zoom: 13
   });
 
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution: '&copy; OpenStreetMap'
-  }).addTo(map);
+  applyTileLayer(tileSources[0]);
 
   setTimeout(() => map.invalidateSize(), 250);
-  setTimeout(() => map.invalidateSize(), 800);
+  setTimeout(() => map.invalidateSize(), 900);
+
+  // لو بعد ثانيتين مفيش أي مربع خريطة اتحمل، يبدّل تلقائياً للمصدر التالي
+  setTimeout(() => {
+    if (loadedTilesCount === 0) {
+      switchTileSource(false);
+    }
+  }, 2200);
 
   map.on('click', async function(e) {
     const lat = e.latlng.lat;
@@ -354,5 +423,30 @@ function drawRouteLine() {
   if (routeLine) {
     map.removeLayer(routeLine);
   }
-  routeLine = L
+  routeLine = L.polyline([
+    [pickupCoords.lat, pickupCoords.lng],
+    [dropoffCoords.lat, dropoffCoords.lng]
+  ], { color: '#dc2626', weight: 4, dashArray: '6, 6' }).addTo(map);
+}
+
+function haversineKm(c1, c2) {
+  const R = 6371;
+  const dLat = (c2.lat - c1.lat) * Math.PI / 180;
+  const dLng = (c2.lng - c1.lng) * Math.PI / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(c1.lat * Math.PI / 180) * Math.cos(c2.lat * Math.PI / 180) *
+    Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function getAutoTrafficFactor(km) {
+  const hour = new Date().getHours();
+  const isPeakHour = (hour >= 7 && hour <= 10) || (hour >= 15 && hour <= 20);
+  if (km >= 20 && !isPeakHour) {
+    return 'fast';
+  }
+  if (isPeakHour) {
+    return 'heavy';
+  }
   
