@@ -225,7 +225,6 @@ input:focus {
     </div>
     <div class="hint">اكتب الوجهة أو اضغط على الخريطة، ثم اضغط طلب المشوار.</div>
 
-    <!-- تظهر التسعيرات الثلاث بعد تحديد المشوار والضغط على طلب -->
     <div id="fareSection" class="fare-section">
       <div id="tripSummaryBox" class="trip-summary">المسافة على الطريق: 0 كم • الزمن المتوقع: 0 دقيقة</div>
 
@@ -488,7 +487,7 @@ function calcCategory(km, minutes, type) {
   var isSlow = minutes >= 45;
 
   if (type === 'moto') {
-    var motoRate = (isLong && !isSlow) ? 4 : 5;
+    var motoRate = (isLong && !isSlow) ? 4.5 : 5;
     var motoMinTrip = 15;
     var motoFare = Math.max(motoMinTrip, Math.round(km * motoRate));
     var motoDisc = km >= 20 ? 20 : (km >= 10 ? 10 : 5);
@@ -500,16 +499,28 @@ function calcCategory(km, minutes, type) {
     };
   }
 
-  var rate = type === 'vip' ? ((isLong && !isSlow) ? 9 : 11) : ((isLong && !isSlow) ? 7 : 8);
-  var minTrip = type === 'vip' ? 35 : 25;
-  var fare = Math.max(minTrip, Math.round(km * rate));
-  var maxDisc = km >= 20 ? 50 : (km >= 10 ? 20 : 10);
-  var minFare = Math.max(minTrip, fare - maxDisc);
+  if (type === 'vip') {
+    var vipRate = (isLong && !isSlow) ? 10 : 12;
+    var vipMinTrip = 40;
+    var vipFare = Math.max(vipMinTrip, Math.round(km * vipRate));
+    var vipDisc = km >= 20 ? 30 : (km >= 10 ? 20 : 10);
+    return {
+      fare: vipFare,
+      minFare: Math.max(vipMinTrip, vipFare - vipDisc),
+      maxDiscount: vipDisc,
+      label: 'عربية VIP'
+    };
+  }
+
+  var normalRate = (isLong && !isSlow) ? 8 : 9;
+  var normalMinTrip = 30;
+  var normalFare = Math.max(normalMinTrip, Math.round(km * normalRate));
+  var normalDisc = km >= 20 ? 25 : (km >= 10 ? 15 : 10);
   return {
-    fare: fare,
-    minFare: minFare,
-    maxDiscount: maxDisc,
-    label: type === 'vip' ? 'عربية VIP' : 'عربية عادية'
+    fare: normalFare,
+    minFare: Math.max(normalMinTrip, normalFare - normalDisc),
+    maxDiscount: normalDisc,
+    label: 'عربية عادية'
   };
 }
 
@@ -608,5 +619,4 @@ window.addEventListener('load', function() {
 });
 </script>
 </body>
-  </html>
-  
+</html>
