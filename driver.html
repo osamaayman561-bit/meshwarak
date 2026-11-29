@@ -156,22 +156,18 @@ h1 {
   font-weight: bold;
   cursor: pointer;
   margin-bottom: 8px;
+  display: none;
 }
-.btn-accept {
+.btn-red {
   background-color: #dc2626;
   color: #ffffff;
 }
-.btn-nav {
+.btn-dark {
   background-color: #0f172a;
   color: #ffffff;
-  display: none;
-}
-.btn-finish {
-  background-color: #dc2626;
-  color: #ffffff;
-  display: none;
 }
 .btn-secondary {
+  display: block;
   background-color: #ffffff;
   color: #0f172a;
   border: 1px solid #cbd5e1;
@@ -235,9 +231,23 @@ h1 {
 
       <div class="status-box" id="statusText">بانتظار قبول الكابتن</div>
 
-      <button type="button" id="acceptBtn" class="btn btn-accept" onclick="acceptAndStart()">قبول المشوار والبدء</button>
-      <button type="button" id="navBtn" class="btn btn-nav" onclick="openNavigation()">فتح اللوكيشن / الملاحة</button>
-      <button type="button" id="finishBtn" class="btn btn-finish" onclick="finishRide()">إنهاء الرحلة</button>
+      <!-- 1. قبول المشوار -->
+      <button type="button" id="acceptBtn" class="btn btn-red" onclick="acceptRide()">قبول المشوار</button>
+
+      <!-- فتح اللوكيشن للذهاب للراكب -->
+      <button type="button" id="navPickupBtn" class="btn btn-dark" onclick="openNavToPickup()">فتح اللوكيشن لموقع الراكب</button>
+
+      <!-- 2. وصلت لموقع الراكب -->
+      <button type="button" id="arrivedPickupBtn" class="btn btn-red" onclick="arrivedAtPickup()">وصلت لموقع الراكب</button>
+
+      <!-- 3. التحرك إلى الوجهة -->
+      <button type="button" id="goDropoffBtn" class="btn btn-red" onclick="startTripToDropoff()">التحرك إلى الوجهة</button>
+
+      <!-- فتح اللوكيشن لوجهة المشوار -->
+      <button type="button" id="navDropoffBtn" class="btn btn-dark" onclick="openNavToDropoff()">فتح اللوكيشن للوجهة</button>
+
+      <!-- 4. إنهاء الرحلة -->
+      <button type="button" id="finishBtn" class="btn btn-red" onclick="finishRide()">إنهاء الرحلة</button>
     </div>
 
     <button type="button" class="btn btn-secondary" onclick="loadRide()">تحديث الطلبات</button>
@@ -357,6 +367,33 @@ function setDriverMode(active) {
   }
 }
 
+function updateStageButtons(stage) {
+  document.getElementById('acceptBtn').style.display = 'none';
+  document.getElementById('navPickupBtn').style.display = 'none';
+  document.getElementById('arrivedPickupBtn').style.display = 'none';
+  document.getElementById('goDropoffBtn').style.display = 'none';
+  document.getElementById('navDropoffBtn').style.display = 'none';
+  document.getElementById('finishBtn').style.display = 'none';
+
+  if (stage === 'pending') {
+    document.getElementById('acceptBtn').style.display = 'block';
+  } else if (stage === 'going_to_pickup') {
+    document.getElementById('navPickupBtn').style.display = 'block';
+    document.getElementById('arrivedPickupBtn').style.display = 'block';
+  } else if (stage === 'at_pickup') {
+    document.getElementById('goDropoffBtn').style.display = 'block';
+  } else if (stage === 'going_to_dropoff') {
+    document.getElementById('navDropoffBtn').style.display = 'block';
+    document.getElementById('finishBtn').style.display = 'block';
+  }
+}
+
+function saveAndRenderRide() {
+  localStorage.setItem('meshwarak_live_ride', JSON.stringify(currentRide));
+  document.getElementById('statusText').textContent = currentRide.status;
+  updateStageButtons(currentRide.stage || 'pending');
+}
+
 function loadRide() {
   if (!isDriverActive) {
     document.getElementById('emptyBox').textContent = 'أنت الآن في وضع مغلق ولا تستقبل طلبات. اضغط "نشط" أولاً.';
@@ -380,6 +417,10 @@ function loadRide() {
   }
 
   currentRide = JSON.parse(raw);
+  if (!currentRide.stage) {
+    currentRide.stage = 'pending';
+  }
+
   document.getElementById('emptyBox').style.display = 'none';
   document.getElementById('activeRideBox').style.display = 'block';
 
@@ -389,11 +430,7 @@ function loadRide() {
   document.getElementById('fareText').textContent = currentRide.fare || 0;
   document.getElementById('statusText').textContent = currentRide.status || 'بانتظار قبول الكابتن';
 
-  const isAccepted = currentRide.status && (currentRide.status.includes('تم قبول') || currentRide.status.includes('في الطريق') || currentRide.status.includes('وصل') || currentRide.status.includes('التقاط'));
-  document.getElementById('acceptBtn').style.display = isAccepted ? 'none' : 'block';
-  document.getElementById('navBtn').style.display = isAccepted ? 'block' : 'none';
-  document.getElementById('finishBtn').style.display = isAccepted ? 'block' : 'none';
-
+  updateStageButtons(currentRide.stage);
   renderRideOnMap();
 }
 
@@ -405,7 +442,7 @@ function renderRideOnMap() {
 
   const p = currentRide.pickupCoords;
   if (!pickupMarker) {
-    pickupMarker = L.marker([p.lat, p.lng]).addTo(map).bindPopup('موقع العميل');
+    pickupMarker = L.marker([p.lat, p.lng]).addTo(map).bindPopup('موقع الراكب');
   } else {
     pickupMarker.setLatLng([p.lat, p.lng]);
   }
@@ -437,44 +474,34 @@ function renderRideOnMap() {
   map.invalidateSize();
 }
 
-function openNavigation() {
+function openNavToPickup() {
   if (!currentRide || !currentRide.pickupCoords) return;
   const p = currentRide.pickupCoords;
-  const d = currentRide.dropoffCoords;
-  let url = `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}&travelmode=driving`;
-  if (d && d.lat && d.lng) {
-    url = `https://www.google.com/maps/dir/?api=1&origin=${p.lat},${p.lng}&destination=${d.lat},${d.lng}&travelmode=driving`;
-  }
-  window.open(url, '_blank');
+  window.open(`https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}&travelmode=driving`, '_blank');
 }
 
-function acceptAndStart() {
-  if (!isDriverActive || !currentRide || !currentRide.pickupCoords) return;
+function openNavToDropoff() {
+  if (!currentRide) return;
+  const d = currentRide.dropoffCoords || currentRide.pickupCoords;
+  if (!d) return;
+  window.open(`https://www.google.com/maps/dir/?api=1&destination=${d.lat},${d.lng}&travelmode=driving`, '_blank');
+}
 
-  currentRide.status = 'تم قبول المشوار • الكابتن في الطريق إليك الآن...';
-  localStorage.setItem('meshwarak_live_ride', JSON.stringify(currentRide));
-
-  document.getElementById('statusText').textContent = currentRide.status;
-  document.getElementById('acceptBtn').style.display = 'none';
-  document.getElementById('navBtn').style.display = 'block';
-  document.getElementById('finishBtn').style.display = 'block';
-
+function animateDriverBetween(fromCoords, toCoords, onDone) {
   if (trackingTimer) clearInterval(trackingTimer);
+  if (!fromCoords || !toCoords) {
+    if (onDone) onDone();
+    return;
+  }
 
-  const p = currentRide.pickupCoords;
-  const d = currentRide.dropoffCoords || p;
-  let lat = currentRide.driverLocation ? currentRide.driverLocation.lat : p.lat - 0.008;
-  let lng = currentRide.driverLocation ? currentRide.driverLocation.lng : p.lng - 0.008;
-  let stage = 'to_pickup';
   let step = 0;
   const totalSteps = 8;
 
   trackingTimer = setInterval(() => {
     step++;
-    const target = stage === 'to_pickup' ? p : d;
     const progress = step / totalSteps;
-    const currentLat = lat + (target.lat - lat) * progress;
-    const currentLng = lng + (target.lng - lng) * progress;
+    const currentLat = fromCoords.lat + (toCoords.lat - fromCoords.lat) * progress;
+    const currentLng = fromCoords.lng + (toCoords.lng - fromCoords.lng) * progress;
 
     currentRide.driverLocation = { lat: currentLat, lng: currentLng };
     if (driverMarker && map && typeof L !== 'undefined') {
@@ -484,27 +511,73 @@ function acceptAndStart() {
       drawFallbackRadar(currentRide.status);
     }
 
-    if (step >= totalSteps) {
-      if (stage === 'to_pickup' && (d.lat !== p.lat || d.lng !== p.lng)) {
-        stage = 'to_dropoff';
-        lat = currentLat;
-        lng = currentLng;
-        step = 0;
-        currentRide.status = 'تم التقاط العميل • جاري التحرك إلى الوجهة...';
-        document.getElementById('statusText').textContent = currentRide.status;
-      } else {
-        clearInterval(trackingTimer);
-        currentRide.status = 'وصلت إلى الوجهة • يمكنك الآن الضغط على "إنهاء الرحلة"';
-        document.getElementById('statusText').textContent = currentRide.status;
-      }
-    }
-
     localStorage.setItem('meshwarak_live_ride', JSON.stringify(currentRide));
-  }, 900);
 
-  openNavigation();
+    if (step >= totalSteps) {
+      clearInterval(trackingTimer);
+      trackingTimer = null;
+      if (onDone) onDone();
+    }
+  }, 850);
 }
 
+// 1. قبول المشوار -> التوجه لموقع الراكب
+function acceptRide() {
+  if (!isDriverActive || !currentRide || !currentRide.pickupCoords) return;
+
+  currentRide.stage = 'going_to_pickup';
+  currentRide.status = 'تم قبول المشوار • جاري التوجه إلى موقع الراكب...';
+  saveAndRenderRide();
+
+  const p = currentRide.pickupCoords;
+  const startLoc = currentRide.driverLocation || { lat: p.lat - 0.008, lng: p.lng - 0.008 };
+  animateDriverBetween(startLoc, p, () => {
+    currentRide.status = 'أنت قريب من الراكب • اضغط "وصلت لموقع الراكب" عند الوصول';
+    saveAndRenderRide();
+  });
+
+  openNavToPickup();
+}
+
+// 2. وصلت لموقع الراكب -> إظهار زر التحرك إلى الوجهة
+function arrivedAtPickup() {
+  if (!currentRide || !currentRide.pickupCoords) return;
+  if (trackingTimer) {
+    clearInterval(trackingTimer);
+    trackingTimer = null;
+  }
+
+  const p = currentRide.pickupCoords;
+  currentRide.driverLocation = { lat: p.lat, lng: p.lng };
+  if (driverMarker && map && typeof L !== 'undefined') {
+    driverMarker.setLatLng([p.lat, p.lng]);
+    map.setView([p.lat, p.lng], 15);
+  }
+
+  currentRide.stage = 'at_pickup';
+  currentRide.status = 'وصلت إلى موقع الراكب • اضغط "التحرك إلى الوجهة" لبدء المشوار';
+  saveAndRenderRide();
+}
+
+// 3. التحرك إلى الوجهة -> تحريك العربية للوجهة وإظهار إنهاء الرحلة
+function startTripToDropoff() {
+  if (!currentRide) return;
+  const p = currentRide.pickupCoords;
+  const d = currentRide.dropoffCoords || p;
+
+  currentRide.stage = 'going_to_dropoff';
+  currentRide.status = 'الراكب معك • جاري التحرك إلى الوجهة...';
+  saveAndRenderRide();
+
+  animateDriverBetween(p, d, () => {
+    currentRide.status = 'وصلت إلى الوجهة • اضغط "إنهاء الرحلة" لإغلاق المشوار';
+    saveAndRenderRide();
+  });
+
+  openNavToDropoff();
+}
+
+// 4. إنهاء الرحلة
 function finishRide() {
   if (trackingTimer) {
     clearInterval(trackingTimer);
@@ -541,5 +614,4 @@ window.addEventListener('load', () => {
 });
 </script>
 </body>
-  </html>
-  
+</html>
