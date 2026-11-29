@@ -4,7 +4,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>مشوارك • واجهة العميل</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <style>
 body {
@@ -40,7 +39,7 @@ h1 {
   margin-bottom: 12px;
 }
 #map {
-  height: 290px;
+  height: 280px;
   width: 100%;
   border-radius: 14px;
   border: 1px solid #cbd5e1;
@@ -137,5 +136,447 @@ input:focus {
 }
 .quote-card {
   border: 1.5px solid #cbd5e1;
-  background-
-  
+  background-color: #ffffff;
+  border-radius: 12px;
+  padding: 12px;
+  cursor: pointer;
+  transition: 0.2s;
+}
+.quote-card.active {
+  border-color: #dc2626;
+  background-color: #fef2f2;
+}
+.quote-name {
+  font-size: 14px;
+  font-weight: bold;
+  color: #0f172a;
+}
+.quote-card.active .quote-name {
+  color: #dc2626;
+}
+.quote-price {
+  font-size: 20px;
+  font-weight: bold;
+  color: #dc2626;
+  margin-top: 6px;
+}
+.quote-sub {
+  font-size: 11px;
+  color: #64748b;
+  margin-top: 3px;
+}
+.min-fare-note {
+  font-size: 12px;
+  color: #991b1b;
+  margin-bottom: 10px;
+  font-weight: bold;
+}
+.btn-request {
+  background-color: #dc2626;
+  color: #ffffff;
+  width: 100%;
+  padding: 13px;
+  font-size: 16px;
+  margin-top: 6px;
+}
+.hint {
+  font-size: 12px;
+  color: #64748b;
+  margin-top: 2px;
+  margin-bottom: 10px;
+}
+.radar-box {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 14px;
+  text-align: center;
+  background: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%);
+  color: #0f172a;
+}
+</style>
+</head>
+<body>
+  <div class="top-bar">
+    <h1>مشوارك • طلب مشوار</h1>
+    <a href="index.html" class="btn-back">الرئيسية</a>
+  </div>
+
+  <div class="map-wrapper">
+    <div id="map"></div>
+    <button type="button" class="btn-reload-map" onclick="refreshMap()">تحديث الخريطة</button>
+  </div>
+
+  <div class="card">
+    <label for="pickupInput">موقعي المباشر</label>
+    <div class="row">
+      <input id="pickupInput" type="text" placeholder="جاري تحديد موقعك المباشر...">
+      <button type="button" class="btn btn-gps" onclick="locateMe()">موقعي</button>
+    </div>
+    <div class="hint">يتم تحديد موقعك تلقائياً، أو اضغط "موقعي".</div>
+
+    <label for="dropoffInput">تحديد الوجهة (أي مكان في مصر)</label>
+    <div class="row">
+      <input id="dropoffInput" type="text" placeholder="اكتب أي عنوان أو اضغط على الخريطة" onkeydown="if(event.key==='Enter') searchDestination()">
+      <button type="button" class="btn btn-search" onclick="searchDestination()">بحث</button>
+    </div>
+    <div class="hint">اكتب الوجهة أو اضغط على الخريطة، ثم اضغط طلب المشوار.</div>
+
+    <div id="fareSection" class="fare-section">
+      <div id="tripSummaryBox" class="trip-summary">المسافة على الطريق: 0 كم • الزمن المتوقع: 0 دقيقة</div>
+
+      <label>اختر التسعيرة المناسبة</label>
+      <div class="quotes-grid">
+        <div id="quoteNormal" class="quote-card active" onclick="chooseQuote('normal')">
+          <div class="quote-name">عربية عادية</div>
+          <div class="quote-price"><span id="normalFareText">0</span> جنيه</div>
+          <div class="quote-sub">أقل من 2020</div>
+        </div>
+        <div id="quoteVip" class="quote-card" onclick="chooseQuote('vip')">
+          <div class="quote-name">عربية VIP</div>
+          <div class="quote-price"><span id="vipFareText">0</span> جنيه</div>
+          <div class="quote-sub">2020 فأعلى</div>
+        </div>
+      </div>
+
+      <div id="discountLimitText" class="min-fare-note">أقل سعر مسموح للتفاوض: 0 جنيه</div>
+
+      <label for="customFareInput">الأجرة (يمكنك تعديلها في حدود المسموح)</label>
+      <input id="customFareInput" type="number" onchange="validateCustomFare()">
+    </div>
+
+    <button id="mainActionBtn" type="button" class="btn btn-request" onclick="handleRideButton()">طلب مشوار</button>
+  </div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+var map, tileLayer, pickupMarker, dropoffMarker, routeLine;
+var pickupCoords = { lat: 30.0444, lng: 31.2357 };
+var dropoffCoords = null;
+var selectedType = 'normal';
+var latestRoadKm = 1;
+var latestMinutes = 10;
+var quotesData = {
+  normal: { fare: 0, minFare: 0, maxDiscount: 0 },
+  vip: { fare: 0, minFare: 0, maxDiscount: 0 }
+};
+var fareShown = false;
+var tileIdx = 0;
+var tilesLoaded = 0;
+
+var tileUrls = [
+  'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+  'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+  'https://mt1.google.com/vt/lyrs=m&hl=ar&x={x}&y={y}&z={z}'
+];
+
+function showRadarFallback(msg) {
+  var p = document.getElementById('pickupInput').value || 'القاهرة - مصر';
+  var d = document.getElementById('dropoffInput').value || 'اختر وجهة بالأسفل';
+  document.getElementById('map').innerHTML =
+    '<div class="radar-box" onclick="quickFallbackDestination()">' +
+      '<div style="font-weight:bold;color:#dc2626;font-size:15px;">خريطة مشوارك</div>' +
+      '<div style="font-size:12px;color:#475569;margin:4px 0 8px;">' + (msg || 'جاهز لتحديد الوجهة') + '</div>' +
+      '<div style="background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:6px 10px;font-size:12px;margin-bottom:5px;">الانطلاق: ' + p + '</div>' +
+      '<div style="background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:6px 10px;font-size:12px;">الوجهة: ' + d + '</div>' +
+    '</div>';
+}
+
+function quickFallbackDestination() {
+  setDropoff(pickupCoords.lat + 0.05, pickupCoords.lng + 0.05, 'وجهة محددة على الخريطة');
+}
+
+function setTiles(url) {
+  if (!map || typeof L === 'undefined') {
+    showRadarFallback();
+    return;
+  }
+  if (tileLayer) map.removeLayer(tileLayer);
+  tilesLoaded = 0;
+  tileLayer = L.tileLayer(url, { maxZoom: 19, attribution: '&copy; OpenStreetMap' });
+  tileLayer.on('tileload', function() { tilesLoaded++; });
+  tileLayer.on('tileerror', function() {
+    if (tilesLoaded === 0) nextTileSource();
+  });
+  tileLayer.addTo(map);
+}
+
+function nextTileSource() {
+  if (!map || typeof L === 'undefined') {
+    showRadarFallback();
+    return;
+  }
+  tileIdx = (tileIdx + 1) % tileUrls.length;
+  setTiles(tileUrls[tileIdx]);
+  map.invalidateSize();
+}
+
+function refreshMap() {
+  if (typeof L !== 'undefined' && map) {
+    nextTileSource();
+    setTimeout(function() { map.invalidateSize(); }, 200);
+  } else {
+    showRadarFallback('تم تحديث عرض الخريطة');
+  }
+}
+
+function initMap() {
+  if (typeof L === 'undefined') {
+    showRadarFallback();
+    return;
+  }
+  try {
+    map = L.map('map', { center: [pickupCoords.lat, pickupCoords.lng], zoom: 13 });
+    setTiles(tileUrls[0]);
+
+    setTimeout(function() { if (map) map.invalidateSize(); }, 250);
+    setTimeout(function() { if (map) map.invalidateSize(); }, 900);
+    setTimeout(function() {
+      if (tilesLoaded === 0 && !dropoffCoords) nextTileSource();
+    }, 2200);
+
+    map.on('click', function(e) {
+      reverseGeocode(e.latlng.lat, e.latlng.lng).then(function(name) {
+        setDropoff(e.latlng.lat, e.latlng.lng, name || ('نقطة (' + e.latlng.lat.toFixed(4) + ', ' + e.latlng.lng.toFixed(4) + ')'));
+      });
+    });
+  } catch (err) {
+    showRadarFallback();
+  }
+}
+
+function locateMe() {
+  var input = document.getElementById('pickupInput');
+  input.value = 'جاري تحديد موقعك المباشر...';
+
+  if (!navigator.geolocation) {
+    input.value = 'القاهرة - مصر';
+    return;
+  }
+
+  navigator.geolocation.getCurrentPosition(
+    function(pos) {
+      pickupCoords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      if (map && typeof L !== 'undefined') {
+        if (!pickupMarker) {
+          pickupMarker = L.marker([pickupCoords.lat, pickupCoords.lng]).addTo(map).bindPopup('موقعي المباشر').openPopup();
+        } else {
+          pickupMarker.setLatLng([pickupCoords.lat, pickupCoords.lng]);
+        }
+        map.setView([pickupCoords.lat, pickupCoords.lng], 15);
+        map.invalidateSize();
+      }
+      reverseGeocode(pickupCoords.lat, pickupCoords.lng).then(function(addr) {
+        input.value = addr || ('موقعي (' + pickupCoords.lat.toFixed(4) + ', ' + pickupCoords.lng.toFixed(4) + ')');
+        if (fareShown && dropoffCoords) buildBothQuotes();
+      });
+    },
+    function() {
+      input.value = 'القاهرة - مصر (يمكنك تعديله يدوياً)';
+    },
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+  );
+}
+
+function reverseGeocode(lat, lng) {
+  return fetch('https://nominatim.openstreetmap.org/reverse?format=json&lat=' + lat + '&lon=' + lng + '&accept-language=ar')
+    .then(function(r) { return r.json(); })
+    .then(function(d) {
+      return d && d.display_name ? d.display_name.split(',').slice(0, 3).join(' - ') : '';
+    })
+    .catch(function() { return ''; });
+}
+
+function queryNominatim(text) {
+  return fetch('https://nominatim.openstreetmap.org/search?format=json&countrycodes=eg&q=' + encodeURIComponent(text) + '&accept-language=ar&limit=1')
+    .then(function(r) { return r.json(); });
+}
+
+function searchDestination() {
+  var q = document.getElementById('dropoffInput').value.trim();
+  if (!q) {
+    alert('اكتب اسم المكان أو اضغط على الخريطة.');
+    return;
+  }
+
+  queryNominatim(q)
+    .then(function(res) {
+      if (res && res.length > 0) {
+        var lat = parseFloat(res[0].lat);
+        var lng = parseFloat(res[0].lon);
+        var name = res[0].display_name.split(',').slice(0, 3).join(' - ');
+        setDropoff(lat, lng, name);
+        if (map && typeof L !== 'undefined') map.setView([lat, lng], 15);
+      } else {
+        setDropoff(pickupCoords.lat + 0.045, pickupCoords.lng + 0.045, q);
+      }
+    })
+    .catch(function() {
+      setDropoff(pickupCoords.lat + 0.045, pickupCoords.lng + 0.045, q);
+    });
+}
+
+function setDropoff(lat, lng, labelText) {
+  dropoffCoords = { lat: lat, lng: lng };
+  document.getElementById('dropoffInput').value = labelText;
+
+  if (map && typeof L !== 'undefined') {
+    if (!dropoffMarker) {
+      dropoffMarker = L.marker([lat, lng]).addTo(map).bindPopup('الوجهة').openPopup();
+    } else {
+      dropoffMarker.setLatLng([lat, lng]);
+    }
+    drawRoute();
+  }
+
+  if (fareShown && pickupCoords) buildBothQuotes();
+}
+
+function drawRoute() {
+  if (!map || typeof L === 'undefined' || !pickupCoords || !dropoffCoords) return;
+  if (routeLine) map.removeLayer(routeLine);
+  routeLine = L.polyline([[pickupCoords.lat, pickupCoords.lng], [dropoffCoords.lat, dropoffCoords.lng]], {
+    color: '#dc2626',
+    weight: 4,
+    dashArray: '6, 6'
+  }).addTo(map);
+}
+
+function haversineKm(c1, c2) {
+  var R = 6371;
+  var dLat = (c2.lat - c1.lat) * Math.PI / 180;
+  var dLng = (c2.lng - c1.lng) * Math.PI / 180;
+  var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+          Math.cos(c1.lat * Math.PI / 180) * Math.cos(c2.lat * Math.PI / 180) *
+          Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function getRoadInfo(c1, c2) {
+  var straight = haversineKm(c1, c2);
+  var url = 'https://router.project-osrm.org/route/v1/driving/' + c1.lng + ',' + c1.lat + ';' + c2.lng + ',' + c2.lat + '?overview=false';
+  return fetch(url)
+    .then(function(r) { return r.json(); })
+    .then(function(d) {
+      if (d && d.routes && d.routes.length > 0) {
+        return {
+          km: Math.max(1, Number((d.routes[0].distance / 1000).toFixed(1))),
+          minutes: Math.max(8, Math.round(d.routes[0].duration / 60))
+        };
+      }
+      var kmFallback = Math.max(2, Number((straight * 1.8).toFixed(1)));
+      return { km: kmFallback, minutes: Math.max(12, Math.round((kmFallback / 30) * 60)) };
+    })
+    .catch(function() {
+      var kmFallback = Math.max(2, Number((straight * 1.8).toFixed(1)));
+      return { km: kmFallback, minutes: Math.max(12, Math.round((kmFallback / 30) * 60)) };
+    });
+}
+
+function calcCategory(km, minutes, type) {
+  var isLong = km >= 20;
+  var isSlow = minutes >= 45;
+  var rate = type === 'vip' ? ((isLong && !isSlow) ? 9 : 11) : ((isLong && !isSlow) ? 7 : 8);
+  var minTrip = type === 'vip' ? 35 : 25;
+  var fare = Math.max(minTrip, Math.round(km * rate));
+  var maxDisc = km >= 20 ? 50 : (km >= 10 ? 20 : 10);
+  var minFare = Math.max(minTrip, fare - maxDisc);
+  return { fare: fare, minFare: minFare, maxDiscount: maxDisc };
+}
+
+function chooseQuote(type) {
+  selectedType = type;
+  document.getElementById('quoteNormal').classList.toggle('active', type === 'normal');
+  document.getElementById('quoteVip').classList.toggle('active', type === 'vip');
+
+  var chosen = quotesData[type];
+  document.getElementById('customFareInput').value = chosen.fare;
+  document.getElementById('customFareInput').min = chosen.minFare;
+  document.getElementById('discountLimitText').textContent =
+    'أقصى نزول مسموح: ' + chosen.maxDiscount + ' جنيه (أقل سعر: ' + chosen.minFare + ' جنيه)';
+}
+
+function buildBothQuotes() {
+  if (!dropoffCoords) {
+    var typed = document.getElementById('dropoffInput').value.trim();
+    if (!typed) {
+      alert('اكتب الوجهة أو اضغط على الخريطة أولاً.');
+      return;
+    }
+    setDropoff(pickupCoords.lat + 0.045, pickupCoords.lng + 0.045, typed);
+  }
+
+  drawRoute();
+  getRoadInfo(pickupCoords, dropoffCoords).then(function(info) {
+    latestRoadKm = info.km;
+    latestMinutes = info.minutes;
+
+    quotesData.normal = calcCategory(latestRoadKm, latestMinutes, 'normal');
+    quotesData.vip = calcCategory(latestRoadKm, latestMinutes, 'vip');
+
+    document.getElementById('tripSummaryBox').textContent =
+      'المسافة على الطريق: ' + latestRoadKm + ' كم • الزمن المتوقع: ~' + latestMinutes + ' دقيقة';
+    document.getElementById('normalFareText').textContent = quotesData.normal.fare;
+    document.getElementById('vipFareText').textContent = quotesData.vip.fare;
+
+    chooseQuote(selectedType);
+    document.getElementById('fareSection').style.display = 'block';
+    document.getElementById('mainActionBtn').textContent = 'تأكيد وإرسال الطلب';
+    fareShown = true;
+  });
+}
+
+function validateCustomFare() {
+  var chosen = quotesData[selectedType];
+  var input = document.getElementById('customFareInput');
+  var val = Number(input.value);
+  if (!val || val < chosen.minFare) {
+    alert('أقصى نزول مسموح لهذا المشوار هو أقل سعر (' + chosen.minFare + ' جنيه).');
+    input.value = chosen.minFare;
+    return chosen.minFare;
+  }
+  return val;
+}
+
+function handleRideButton() {
+  if (!fareShown) {
+    buildBothQuotes();
+    return;
+  }
+
+  var pickup = document.getElementById('pickupInput').value.trim() || 'موقعي الحالي';
+  var dropoff = document.getElementById('dropoffInput').value.trim() || 'الوجهة المحددة';
+  var fare = validateCustomFare();
+  var carLabel = selectedType === 'vip' ? 'عربية VIP' : 'عربية عادية';
+
+  var ride = {
+    pickup: pickup,
+    dropoff: dropoff,
+    pickupCoords: pickupCoords,
+    dropoffCoords: dropoffCoords,
+    carType: selectedType,
+    carLabel: carLabel,
+    distanceKm: latestRoadKm,
+    estimatedMinutes: latestMinutes,
+    suggestedFare: quotesData[selectedType].fare,
+    minAllowedFare: quotesData[selectedType].minFare,
+    fare: fare,
+    stage: 'pending',
+    status: 'بانتظار قبول الكابتن وبدء التتبع المباشر',
+    driverLocation: null
+  };
+
+  localStorage.setItem('meshwarak_live_ride', JSON.stringify(ride));
+  alert('تم تأكيد طلب (' + carLabel + ') بأجرة ' + fare + ' جنيه بنجاح!');
+}
+
+window.addEventListener('load', function() {
+  initMap();
+  locateMe();
+});
+</script>
+</body>
+      </html>
+      
