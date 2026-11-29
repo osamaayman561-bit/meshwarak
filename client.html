@@ -130,24 +130,25 @@ input:focus {
 }
 .quotes-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
   margin-bottom: 12px;
 }
 .quote-card {
   border: 1.5px solid #cbd5e1;
   background-color: #ffffff;
   border-radius: 12px;
-  padding: 12px;
+  padding: 10px 8px;
   cursor: pointer;
   transition: 0.2s;
+  text-align: center;
 }
 .quote-card.active {
   border-color: #dc2626;
   background-color: #fef2f2;
 }
 .quote-name {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: bold;
   color: #0f172a;
 }
@@ -155,7 +156,7 @@ input:focus {
   color: #dc2626;
 }
 .quote-price {
-  font-size: 20px;
+  font-size: 18px;
   font-weight: bold;
   color: #dc2626;
   margin-top: 6px;
@@ -224,10 +225,11 @@ input:focus {
     </div>
     <div class="hint">اكتب الوجهة أو اضغط على الخريطة، ثم اضغط طلب المشوار.</div>
 
+    <!-- تظهر التسعيرات الثلاث بعد تحديد المشوار والضغط على طلب -->
     <div id="fareSection" class="fare-section">
       <div id="tripSummaryBox" class="trip-summary">المسافة على الطريق: 0 كم • الزمن المتوقع: 0 دقيقة</div>
 
-      <label>اختر التسعيرة المناسبة</label>
+      <label>اختر الوسيلة والتسعيرة المناسبة</label>
       <div class="quotes-grid">
         <div id="quoteNormal" class="quote-card active" onclick="chooseQuote('normal')">
           <div class="quote-name">عربية عادية</div>
@@ -238,6 +240,11 @@ input:focus {
           <div class="quote-name">عربية VIP</div>
           <div class="quote-price"><span id="vipFareText">0</span> جنيه</div>
           <div class="quote-sub">2020 فأعلى</div>
+        </div>
+        <div id="quoteMoto" class="quote-card" onclick="chooseQuote('moto')">
+          <div class="quote-name">موتوسيكل</div>
+          <div class="quote-price"><span id="motoFareText">0</span> جنيه</div>
+          <div class="quote-sub">سريع واقتصادي</div>
         </div>
       </div>
 
@@ -259,8 +266,9 @@ var selectedType = 'normal';
 var latestRoadKm = 1;
 var latestMinutes = 10;
 var quotesData = {
-  normal: { fare: 0, minFare: 0, maxDiscount: 0 },
-  vip: { fare: 0, minFare: 0, maxDiscount: 0 }
+  normal: { fare: 0, minFare: 0, maxDiscount: 0, label: 'عربية عادية' },
+  vip: { fare: 0, minFare: 0, maxDiscount: 0, label: 'عربية VIP' },
+  moto: { fare: 0, minFare: 0, maxDiscount: 0, label: 'موتوسيكل' }
 };
 var fareShown = false;
 var tileIdx = 0;
@@ -370,7 +378,7 @@ function locateMe() {
       }
       reverseGeocode(pickupCoords.lat, pickupCoords.lng).then(function(addr) {
         input.value = addr || ('موقعي (' + pickupCoords.lat.toFixed(4) + ', ' + pickupCoords.lng.toFixed(4) + ')');
-        if (fareShown && dropoffCoords) buildBothQuotes();
+        if (fareShown && dropoffCoords) buildAllQuotes();
       });
     },
     function() {
@@ -431,7 +439,7 @@ function setDropoff(lat, lng, labelText) {
     drawRoute();
   }
 
-  if (fareShown && pickupCoords) buildBothQuotes();
+  if (fareShown && pickupCoords) buildAllQuotes();
 }
 
 function drawRoute() {
@@ -478,18 +486,38 @@ function getRoadInfo(c1, c2) {
 function calcCategory(km, minutes, type) {
   var isLong = km >= 20;
   var isSlow = minutes >= 45;
+
+  if (type === 'moto') {
+    var motoRate = (isLong && !isSlow) ? 4 : 5;
+    var motoMinTrip = 15;
+    var motoFare = Math.max(motoMinTrip, Math.round(km * motoRate));
+    var motoDisc = km >= 20 ? 20 : (km >= 10 ? 10 : 5);
+    return {
+      fare: motoFare,
+      minFare: Math.max(motoMinTrip, motoFare - motoDisc),
+      maxDiscount: motoDisc,
+      label: 'موتوسيكل'
+    };
+  }
+
   var rate = type === 'vip' ? ((isLong && !isSlow) ? 9 : 11) : ((isLong && !isSlow) ? 7 : 8);
   var minTrip = type === 'vip' ? 35 : 25;
   var fare = Math.max(minTrip, Math.round(km * rate));
   var maxDisc = km >= 20 ? 50 : (km >= 10 ? 20 : 10);
   var minFare = Math.max(minTrip, fare - maxDisc);
-  return { fare: fare, minFare: minFare, maxDiscount: maxDisc };
+  return {
+    fare: fare,
+    minFare: minFare,
+    maxDiscount: maxDisc,
+    label: type === 'vip' ? 'عربية VIP' : 'عربية عادية'
+  };
 }
 
 function chooseQuote(type) {
   selectedType = type;
   document.getElementById('quoteNormal').classList.toggle('active', type === 'normal');
   document.getElementById('quoteVip').classList.toggle('active', type === 'vip');
+  document.getElementById('quoteMoto').classList.toggle('active', type === 'moto');
 
   var chosen = quotesData[type];
   document.getElementById('customFareInput').value = chosen.fare;
@@ -498,7 +526,7 @@ function chooseQuote(type) {
     'أقصى نزول مسموح: ' + chosen.maxDiscount + ' جنيه (أقل سعر: ' + chosen.minFare + ' جنيه)';
 }
 
-function buildBothQuotes() {
+function buildAllQuotes() {
   if (!dropoffCoords) {
     var typed = document.getElementById('dropoffInput').value.trim();
     if (!typed) {
@@ -515,11 +543,13 @@ function buildBothQuotes() {
 
     quotesData.normal = calcCategory(latestRoadKm, latestMinutes, 'normal');
     quotesData.vip = calcCategory(latestRoadKm, latestMinutes, 'vip');
+    quotesData.moto = calcCategory(latestRoadKm, latestMinutes, 'moto');
 
     document.getElementById('tripSummaryBox').textContent =
       'المسافة على الطريق: ' + latestRoadKm + ' كم • الزمن المتوقع: ~' + latestMinutes + ' دقيقة';
     document.getElementById('normalFareText').textContent = quotesData.normal.fare;
     document.getElementById('vipFareText').textContent = quotesData.vip.fare;
+    document.getElementById('motoFareText').textContent = quotesData.moto.fare;
 
     chooseQuote(selectedType);
     document.getElementById('fareSection').style.display = 'block';
@@ -542,14 +572,14 @@ function validateCustomFare() {
 
 function handleRideButton() {
   if (!fareShown) {
-    buildBothQuotes();
+    buildAllQuotes();
     return;
   }
 
   var pickup = document.getElementById('pickupInput').value.trim() || 'موقعي الحالي';
   var dropoff = document.getElementById('dropoffInput').value.trim() || 'الوجهة المحددة';
   var fare = validateCustomFare();
-  var carLabel = selectedType === 'vip' ? 'عربية VIP' : 'عربية عادية';
+  var carLabel = quotesData[selectedType].label;
 
   var ride = {
     pickup: pickup,
@@ -578,5 +608,5 @@ window.addEventListener('load', function() {
 });
 </script>
 </body>
-      </html>
-      
+  </html>
+  
