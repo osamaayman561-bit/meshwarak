@@ -45,6 +45,7 @@ h1 {
   border: 1px solid #cbd5e1;
   background-color: #e2e8f0;
   z-index: 1;
+  overflow: hidden;
 }
 .btn-reload-map {
   position: absolute;
@@ -242,13 +243,13 @@ h1 {
     <button type="button" class="btn btn-secondary" onclick="loadRide()">تحديث الطلبات</button>
   </div>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 let map, currentTileLayer, pickupMarker, dropoffMarker, driverMarker, routeLine, trackingTimer;
 let currentRide = null;
 let isDriverActive = false;
 let tileSourceIndex = 0;
 let loadedTilesCount = 0;
+let fallbackCanvasMode = false;
 
 const tileSources = [
   'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
@@ -256,8 +257,28 @@ const tileSources = [
   'https://mt1.google.com/vt/lyrs=m&hl=ar&x={x}&y={y}&z={z}'
 ];
 
+function drawFallbackRadar(statusMsg) {
+  fallbackCanvasMode = true;
+  const mapEl = document.getElementById('map');
+  const pText = currentRide && currentRide.pickup ? currentRide.pickup : 'القاهرة - مصر';
+  const dText = currentRide && currentRide.dropoff ? currentRide.dropoff : 'في انتظار تحديد الوجهة';
+  mapEl.innerHTML = `
+    <div style="height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:16px;text-align:center;background:linear-gradient(135deg,#f8fafc 0%,#e2e8f0 100%);color:#0f172a;">
+      <div style="font-weight:bold;color:#dc2626;font-size:15px;margin-bottom:6px;">رادار تتبع المشوار المباشر</div>
+      <div style="font-size:12px;color:#475569;margin-bottom:8px;">${statusMsg || (isDriverActive ? 'الكابتن نشط وجاهز للتحرك' : 'الكابتن في وضع مغلق')}</div>
+      <div style="font-size:12px;background:#ffffff;border:1px solid #cbd5e1;padding:8px 12px;border-radius:10px;max-width:92%;">
+        <div><strong>الانطلاق:</strong> ${pText}</div>
+        <div style="margin-top:4px;"><strong>الوجهة:</strong> ${dText}</div>
+      </div>
+    </div>
+  `;
+}
+
 function applyTileLayer(url) {
-  if (!map) return;
+  if (!map || typeof L === 'undefined') {
+    drawFallbackRadar();
+    return;
+  }
   if (currentTileLayer) {
     map.removeLayer(currentTileLayer);
   }
@@ -266,7 +287,10 @@ function applyTileLayer(url) {
     maxZoom: 19,
     attribution: '&copy; OpenStreetMap'
   });
-  currentTileLayer.on('tileload', () => loadedTilesCount++);
+  currentTileLayer.on('tileload', () => {
+    loadedTilesCount++;
+    fallbackCanvasMode = false;
+  });
   currentTileLayer.on('tileerror', () => {
     if (loadedTilesCount === 0) switchTileSource(false);
   });
@@ -274,7 +298,10 @@ function applyTileLayer(url) {
 }
 
 function switchTileSource(manual) {
-  if (!map) return;
+  if (!map || typeof L === 'undefined') {
+    drawFallbackRadar();
+    return;
+  }
   tileSourceIndex = (tileSourceIndex + 1) % tileSources.length;
   applyTileLayer(tileSources[tileSourceIndex]);
   map.invalidateSize();
@@ -282,23 +309,237 @@ function switchTileSource(manual) {
 }
 
 function initMap() {
-  if (typeof L === 'undefined') return;
-  map = L.map('map', {
-    center: [30.0444, 31.2357],
-    zoom: 13
-  });
-  applyTileLayer(tileSources[0]);
+  if (typeof L === 'undefined') {
+    drawFallbackRadar();
+    return;
+  }
+  try {
+    map = L.map('map', {
+      center: [30.0444, 31.2357],
+      zoom: 13
+    });
+    applyTileLayer(tileSources[0]);
 
-  setTimeout(() => map.invalidateSize(), 250);
-  setTimeout(() => map.invalidateSize(), 900);
-  setTimeout(() => {
-    if (loadedTilesCount === 0) switchTileSource(false);
-  }, 2200);
-
-  const savedMode = localStorage.getItem('meshwarak_driver_active');
-  setDriverMode(savedMode === 'true');
+    setTimeout(() => map && map.invalidateSize(), 250);
+    setTimeout(() => map && map.invalidateSize(), 900);
+    setTimeout(() => {
+      if (loadedTilesCount === 0 && !currentRide) {
+        switchTileSource(false);
+      }
+    }, 2200);
+  } catch (e) {
+    drawFallbackRadar();
+  }
 }
 
 function setDriverMode(active) {
   isDriverActive = Boolean(active);
+  localStorage.setItem('meshwarak_driver_active', String(isDriverActive));
+
+  document.getElementById('btnActive').classList.toggle('active-online', isDriverActive);
+  document.getElementById('btnClosed').classList.toggle('active-offline', !isDriverActive);
+
+  if (isDriverActive) {
+    document.getElementById('modeTitle').textContent = 'حالة الكابتن: نشط';
+    document.getElementById('modeSub').textContent = 'أنت جاهز الآن لاستقبال الطلبات';
+    loadRide();
+  } else {
+    if (trackingTimer) {
+      clearInterval(trackingTimer);
+      trackingTimer = null;
+    }
+    document.getElementById('modeTitle').textContent = 'حالة الكابتن: مغلق';
+    document.getElementById('modeSub').textContent = 'تم إيقاف استقبال الطلبات';
+    document.getElementById('emptyBox').textContent = 'أنت الآن في وضع مغلق ولن تصلك طلبات. اضغط "نشط" لبدء الاستقبال.';
+    document.getElementById('emptyBox').style.display = 'block';
+    document.getElementById('activeRideBox').style.display = 'none';
+    if (fallbackCanvasMode) drawFallbackRadar('الكابتن في وضع مغلق');
+  }
+}
+
+function loadRide() {
+  if (!isDriverActive) {
+    document.getElementById('emptyBox').textContent = 'أنت الآن في وضع مغلق ولا تستقبل طلبات. اضغط "نشط" أولاً.';
+    document.getElementById('emptyBox').style.display = 'block';
+    document.getElementById('activeRideBox').style.display = 'none';
+    return;
+  }
+
+  if (trackingTimer) {
+    clearInterval(trackingTimer);
+    trackingTimer = null;
+  }
+
+  const raw = localStorage.getItem('meshwarak_live_ride');
+  if (!raw) {
+    document.getElementById('emptyBox').textContent = 'لا توجد طلبات حالية الآن. افتح صفحة العميل واطلب مشواراً ثم اضغط "تحديث الطلبات".';
+    document.getElementById('emptyBox').style.display = 'block';
+    document.getElementById('activeRideBox').style.display = 'none';
+    if (fallbackCanvasMode) drawFallbackRadar('نشط • بانتظار طلبات جديدة');
+    return;
+  }
+
+  currentRide = JSON.parse(raw);
+  document.getElementById('emptyBox').style.display = 'none';
+  document.getElementById('activeRideBox').style.display = 'block';
+
+  document.getElementById('carTypeBadge').textContent = currentRide.carLabel || 'عربية عادية';
+  document.getElementById('pickupText').textContent = currentRide.pickup || 'موقع العميل';
+  document.getElementById('dropoffText').textContent = currentRide.dropoff || 'الوجهة';
+  document.getElementById('fareText').textContent = currentRide.fare || 0;
+  document.getElementById('statusText').textContent = currentRide.status || 'بانتظار قبول الكابتن';
+
+  const isAccepted = currentRide.status && (currentRide.status.includes('تم قبول') || currentRide.status.includes('في الطريق') || currentRide.status.includes('وصل') || currentRide.status.includes('التقاط'));
+  document.getElementById('acceptBtn').style.display = isAccepted ? 'none' : 'block';
+  document.getElementById('navBtn').style.display = isAccepted ? 'block' : 'none';
+  document.getElementById('finishBtn').style.display = isAccepted ? 'block' : 'none';
+
+  renderRideOnMap();
+}
+
+function renderRideOnMap() {
+  if (!map || typeof L === 'undefined' || !currentRide || !currentRide.pickupCoords) {
+    drawFallbackRadar(currentRide ? currentRide.status : 'جاري تجهيز المشوار');
+    return;
+  }
+
+  const p = currentRide.pickupCoords;
+  if (!pickupMarker) {
+    pickupMarker = L.marker([p.lat, p.lng]).addTo(map).bindPopup('موقع العميل');
+  } else {
+    pickupMarker.setLatLng([p.lat, p.lng]);
+  }
+
+  if (currentRide.dropoffCoords) {
+    const d = currentRide.dropoffCoords;
+    if (!dropoffMarker) {
+      dropoffMarker = L.marker([d.lat, d.lng]).addTo(map).bindPopup('الوجهة');
+    } else {
+      dropoffMarker.setLatLng([d.lat, d.lng]);
+    }
+
+    if (routeLine) map.removeLayer(routeLine);
+    routeLine = L.polyline([[p.lat, p.lng], [d.lat, d.lng]], {
+      color: '#dc2626',
+      weight: 4,
+      dashArray: '6, 6'
+    }).addTo(map);
+  }
+
+  const startDriver = currentRide.driverLocation || { lat: p.lat - 0.008, lng: p.lng - 0.008 };
+  if (!driverMarker) {
+    driverMarker = L.marker([startDriver.lat, startDriver.lng]).addTo(map).bindPopup('موقع الكابتن').openPopup();
+  } else {
+    driverMarker.setLatLng([startDriver.lat, startDriver.lng]);
+  }
+
+  map.setView([p.lat, p.lng], 14);
+  map.invalidateSize();
+}
+
+function openNavigation() {
+  if (!currentRide || !currentRide.pickupCoords) return;
+  const p = currentRide.pickupCoords;
+  const d = currentRide.dropoffCoords;
+  let url = `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}&travelmode=driving`;
+  if (d && d.lat && d.lng) {
+    url = `https://www.google.com/maps/dir/?api=1&origin=${p.lat},${p.lng}&destination=${d.lat},${d.lng}&travelmode=driving`;
+  }
+  window.open(url, '_blank');
+}
+
+function acceptAndStart() {
+  if (!isDriverActive || !currentRide || !currentRide.pickupCoords) return;
+
+  currentRide.status = 'تم قبول المشوار • الكابتن في الطريق إليك الآن...';
+  localStorage.setItem('meshwarak_live_ride', JSON.stringify(currentRide));
+
+  document.getElementById('statusText').textContent = currentRide.status;
+  document.getElementById('acceptBtn').style.display = 'none';
+  document.getElementById('navBtn').style.display = 'block';
+  document.getElementById('finishBtn').style.display = 'block';
+
+  if (trackingTimer) clearInterval(trackingTimer);
+
+  const p = currentRide.pickupCoords;
+  const d = currentRide.dropoffCoords || p;
+  let lat = currentRide.driverLocation ? currentRide.driverLocation.lat : p.lat - 0.008;
+  let lng = currentRide.driverLocation ? currentRide.driverLocation.lng : p.lng - 0.008;
+  let stage = 'to_pickup';
+  let step = 0;
+  const totalSteps = 8;
+
+  trackingTimer = setInterval(() => {
+    step++;
+    const target = stage === 'to_pickup' ? p : d;
+    const progress = step / totalSteps;
+    const currentLat = lat + (target.lat - lat) * progress;
+    const currentLng = lng + (target.lng - lng) * progress;
+
+    currentRide.driverLocation = { lat: currentLat, lng: currentLng };
+    if (driverMarker && map && typeof L !== 'undefined') {
+      driverMarker.setLatLng([currentLat, currentLng]);
+      map.panTo([currentLat, currentLng]);
+    } else if (fallbackCanvasMode) {
+      drawFallbackRadar(currentRide.status);
+    }
+
+    if (step >= totalSteps) {
+      if (stage === 'to_pickup' && (d.lat !== p.lat || d.lng !== p.lng)) {
+        stage = 'to_dropoff';
+        lat = currentLat;
+        lng = currentLng;
+        step = 0;
+        currentRide.status = 'تم التقاط العميل • جاري التحرك إلى الوجهة...';
+        document.getElementById('statusText').textContent = currentRide.status;
+      } else {
+        clearInterval(trackingTimer);
+        currentRide.status = 'وصلت إلى الوجهة • يمكنك الآن الضغط على "إنهاء الرحلة"';
+        document.getElementById('statusText').textContent = currentRide.status;
+      }
+    }
+
+    localStorage.setItem('meshwarak_live_ride', JSON.stringify(currentRide));
+  }, 900);
+
+  openNavigation();
+}
+
+function finishRide() {
+  if (trackingTimer) {
+    clearInterval(trackingTimer);
+    trackingTimer = null;
+  }
+
+  const finishedFare = currentRide && currentRide.fare ? currentRide.fare : 0;
+  localStorage.removeItem('meshwarak_live_ride');
+  currentRide = null;
+
+  document.getElementById('activeRideBox').style.display = 'none';
+  document.getElementById('emptyBox').innerHTML = `تم إنهاء الرحلة بنجاح بأجرة <strong>${finishedFare} جنيه</strong>.<br>أنت الآن جاهز لاستقبال طلب جديد.`;
+  document.getElementById('emptyBox').style.display = 'block';
+  if (fallbackCanvasMode) drawFallbackRadar('تم إنهاء الرحلة • جاهز لطلب جديد');
+  alert(`تم إنهاء الرحلة بنجاح (${finishedFare} جنيه)!`);
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  const savedMode = localStorage.getItem('meshwarak_driver_active');
+  setDriverMode(savedMode === 'true');
+});
+
+window.addEventListener('load', () => {
+  const script = document.createElement('script');
+  script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+  script.onload = () => {
+    initMap();
+    if (isDriverActive) loadRide();
+  };
+  script.onerror = () => {
+    drawFallbackRadar();
+  };
+  document.body.appendChild(script);
+});
+</script>
+</body>
+  </html>
   
