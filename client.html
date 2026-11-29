@@ -650,4 +650,132 @@ function chooseQuote(type) {
   document.getElementById('customFareInput').value = chosen.fare;
   document.getElementById('customFareInput').min = chosen.minFare;
   document.getElementById('discountLimitText').textContent =
-    'أقصى نزول مسموح: ' + chosen.maxDiscount + ' جنيه (أقل سعر: ' + chosen.minFare + 
+    'أقصى نزول مسموح: ' + chosen.maxDiscount + ' جنيه (أقل سعر: ' + chosen.minFare + ' جنيه)';
+}
+
+function buildAllQuotes() {
+  if (!dropoffCoords) {
+    var typed = document.getElementById('dropoffInput').value.trim();
+    if (!typed) {
+      alert('اكتب الوجهة أو اضغط على الخريطة أولاً.');
+      return;
+    }
+    setDropoff(pickupCoords.lat + 0.045, pickupCoords.lng + 0.045, typed);
+  }
+
+  drawRoute();
+  getRoadInfo(pickupCoords, dropoffCoords).then(function(info) {
+    latestRoadKm = info.km;
+    latestMinutes = info.minutes;
+
+    quotesData.normal = calcCategory(latestRoadKm, latestMinutes, 'normal');
+    quotesData.vip = calcCategory(latestRoadKm, latestMinutes, 'vip');
+    quotesData.moto = calcCategory(latestRoadKm, latestMinutes, 'moto');
+
+    document.getElementById('tripSummaryBox').textContent =
+      'المسافة على الطريق: ' + latestRoadKm + ' كم • الزمن المتوقع: ~' + latestMinutes + ' دقيقة';
+    document.getElementById('normalFareText').textContent = quotesData.normal.fare;
+    document.getElementById('vipFareText').textContent = quotesData.vip.fare;
+    document.getElementById('motoFareText').textContent = quotesData.moto.fare;
+
+    chooseQuote(selectedType);
+    document.getElementById('fareSection').style.display = 'block';
+    document.getElementById('mainActionBtn').textContent = 'تأكيد وإرسال الطلب';
+    fareShown = true;
+  });
+}
+
+function validateCustomFare() {
+  var chosen = quotesData[selectedType];
+  var input = document.getElementById('customFareInput');
+  var val = Number(input.value);
+  if (!val || val < chosen.minFare) {
+    alert('أقصى نزول مسموح لهذا المشوار هو أقل سعر (' + chosen.minFare + ' جنيه).');
+    input.value = chosen.minFare;
+    return chosen.minFare;
+  }
+  return val;
+}
+
+function handleRideButton() {
+  if (!fareShown) {
+    buildAllQuotes();
+    return;
+  }
+
+  var pickup = document.getElementById('pickupInput').value.trim() || 'موقعي الحالي';
+  var dropoff = document.getElementById('dropoffInput').value.trim() || 'الوجهة المحددة';
+  var fare = validateCustomFare();
+  var carLabel = quotesData[selectedType].label;
+
+  var ride = {
+    pickup: pickup,
+    dropoff: dropoff,
+    pickupCoords: pickupCoords,
+    dropoffCoords: dropoffCoords,
+    carType: selectedType,
+    carLabel: carLabel,
+    distanceKm: latestRoadKm,
+    estimatedMinutes: latestMinutes,
+    suggestedFare: quotesData[selectedType].fare,
+    minAllowedFare: quotesData[selectedType].minFare,
+    fare: fare,
+    stage: 'pending',
+    status: 'بانتظار قبول الكابتن وبدء التتبع المباشر',
+    driverLocation: null
+  };
+
+  localStorage.setItem('meshwarak_live_ride', JSON.stringify(ride));
+  alert('تم تأكيد طلب (' + carLabel + ') بأجرة ' + fare + ' جنيه بنجاح!');
+}
+
+function bindEvents() {
+  var btnSupport = document.getElementById('btnSupportToggle');
+  if (btnSupport) btnSupport.addEventListener('click', toggleSupportBox);
+
+  var btnWa = document.getElementById('btnSendWhatsapp');
+  if (btnWa) btnWa.addEventListener('click', function() { sendSupportReport('whatsapp'); });
+
+  var btnCopy = document.getElementById('btnCopySupport');
+  if (btnCopy) btnCopy.addEventListener('click', function() { sendSupportReport('copy'); });
+
+  var btnReload = document.getElementById('btnReloadMap');
+  if (btnReload) btnReload.addEventListener('click', refreshMap);
+
+  var btnLocate = document.getElementById('btnLocateMe');
+  if (btnLocate) btnLocate.addEventListener('click', locateMe);
+
+  var btnSearch = document.getElementById('btnSearchDest');
+  if (btnSearch) btnSearch.addEventListener('click', searchDestination);
+
+  var dropInput = document.getElementById('dropoffInput');
+  if (dropInput) {
+    dropInput.addEventListener('keydown', function(e) {
+      if (e.key === 'Enter') searchDestination();
+    });
+  }
+
+  var qNormal = document.getElementById('quoteNormal');
+  if (qNormal) qNormal.addEventListener('click', function() { chooseQuote('normal'); });
+
+  var qVip = document.getElementById('quoteVip');
+  if (qVip) qVip.addEventListener('click', function() { chooseQuote('vip'); });
+
+  var qMoto = document.getElementById('quoteMoto');
+  if (qMoto) qMoto.addEventListener('click', function() { chooseQuote('moto'); });
+
+  var customFare = document.getElementById('customFareInput');
+  if (customFare) customFare.addEventListener('change', validateCustomFare);
+
+  var mainBtn = document.getElementById('mainActionBtn');
+  if (mainBtn) mainBtn.addEventListener('click', handleRideButton);
+}
+
+bindEvents();
+showRadarFallback('جاري تحميل الخريطة...');
+initMap();
+locateMe();
+</script>
+</body>
+</html>
+
