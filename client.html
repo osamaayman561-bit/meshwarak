@@ -35,7 +35,7 @@ h1 {
   border: 1px solid #cbd5e1;
 }
 #map {
-  height: 290px;
+  height: 280px;
   width: 100%;
   border-radius: 14px;
   border: 1px solid #cbd5e1;
@@ -63,7 +63,7 @@ label {
   gap: 8px;
   margin-bottom: 8px;
 }
-input {
+input, select {
   width: 100%;
   padding: 10px;
   border-radius: 8px;
@@ -73,9 +73,41 @@ input {
   color: #0f172a;
   border: 1px solid #cbd5e1;
 }
-input:focus {
+input:focus, select:focus {
   outline: none;
   border-color: #dc2626;
+}
+.car-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 10px 0 12px;
+}
+.car-option {
+  border: 1.5px solid #cbd5e1;
+  background-color: #ffffff;
+  border-radius: 12px;
+  padding: 12px;
+  text-align: center;
+  cursor: pointer;
+  transition: 0.2s;
+}
+.car-option.active {
+  border-color: #dc2626;
+  background-color: #fef2f2;
+}
+.car-title {
+  font-size: 15px;
+  font-weight: bold;
+  color: #0f172a;
+}
+.car-option.active .car-title {
+  color: #dc2626;
+}
+.car-sub {
+  font-size: 12px;
+  color: #64748b;
+  margin-top: 4px;
 }
 .btn {
   padding: 10px 14px;
@@ -107,6 +139,11 @@ input:focus {
   font-size: 22px;
   font-weight: bold;
   color: #dc2626;
+}
+.traffic-note {
+  font-size: 12px;
+  color: #334155;
+  margin-top: 6px;
 }
 .min-fare-note {
   font-size: 12px;
@@ -153,11 +190,33 @@ input:focus {
       <input id="dropoffInput" type="text" placeholder="اكتب أي عنوان أو اضغط على الخريطة" onkeydown="if(event.key==='Enter') searchDestination()">
       <button type="button" class="btn btn-search" onclick="searchDestination()">بحث</button>
     </div>
-    <div class="hint">اكتب أي وجهة أو اضغط على الخريطة مباشرة، ثم اضغط طلب المشوار.</div>
+    <div class="hint">اكتب أي وجهة أو اضغط على الخريطة مباشرة.</div>
+
+    <!-- اختيار نوع السيارة -->
+    <label>اختيار فئة السيارة</label>
+    <div class="car-options">
+      <div id="carNormal" class="car-option active" onclick="selectCarType('normal')">
+        <div class="car-title">عربية عادية</div>
+        <div class="car-sub">أقل من 2020 • يبدأ من 8 جنيه/كم</div>
+      </div>
+      <div id="carVip" class="car-option" onclick="selectCarType('vip')">
+        <div class="car-title">عربية VIP</div>
+        <div class="car-sub">2020 فأعلى • 9 جنيه (سالك) / 11 جنيه (زحمة)</div>
+      </div>
+    </div>
+
+    <!-- حالة الطريق المتوقعة -->
+    <label for="trafficSelect">حالة الطريق المتوقعة</label>
+    <select id="trafficSelect" onchange="if(fareShown && dropoffCoords) calculateAndShowFare()">
+      <option value="normal">طريق عادي / متوسط (حوالي 35 كم/س)</option>
+      <option value="fast">طريق مفتوح وسريع (حوالي 55 كم/س - أقل من 45 دقيقة للمشاوير الطويلة)</option>
+      <option value="heavy">زحمة مرورية / وقت طويل (حوالي 20 كم/س - ساعة أو أكتر)</option>
+    </select>
 
     <!-- تظهر التسعيرة عند الطلب -->
     <div id="fareSection" class="fare-section">
-      <div class="price-highlight">السعر المقترح: <span id="calculatedFare">0</span> جنيه</div>
+      <div class="price-highlight">السعر المقترح (<span id="selectedCarLabel">عربية عادية</span>): <span id="calculatedFare">0</span> جنيه</div>
+      <div id="trafficDetailsText" class="traffic-note"></div>
       <div id="discountLimitText" class="min-fare-note">أقل سعر مسموح للتفاوض: 0 جنيه</div>
 
       <label for="customFareInput" style="margin-top:10px;">الأجرة (يمكنك تعديلها في حدود المسموح)</label>
@@ -172,6 +231,7 @@ input:focus {
 let map, pickupMarker, dropoffMarker, routeLine;
 let pickupCoords = null;
 let dropoffCoords = null;
+let currentCarType = 'normal';
 let currentSuggestedFare = 0;
 let currentMinAllowedFare = 0;
 let fareShown = false;
@@ -198,6 +258,17 @@ function initMap() {
   });
 
   locateMe();
+}
+
+function selectCarType(type) {
+  currentCarType = type;
+  document.getElementById('carNormal').classList.toggle('active', type === 'normal');
+  document.getElementById('carVip').classList.toggle('active', type === 'vip');
+  document.getElementById('selectedCarLabel').textContent = type === 'vip' ? 'عربية VIP' : 'عربية عادية';
+
+  if (fareShown && dropoffCoords) {
+    calculateAndShowFare();
+  }
 }
 
 function locateMe() {
@@ -231,7 +302,6 @@ function locateMe() {
       }
     },
     function() {
-      // لو الـ GPS مقفول أو متأخر ندي إحداثي مبدئي عشان الطلب ما يقفش
       pickupCoords = { lat: 30.0444, lng: 31.2357 };
       input.value = 'موقعي الحالي (يمكنك تعديله يدوياً)';
     },
@@ -280,12 +350,9 @@ async function searchDestination() {
       setDropoff(lat, lng, shortName);
       map.setView([lat, lng], 16);
     } else {
-      // لو العنوان مش متسجل في الخريطة بنحط نقطة ونخليه يكمل عادي من غير تعطيل
       const base = pickupCoords || { lat: 30.0444, lng: 31.2357 };
-      const approxLat = base.lat + 0.025;
-      const approxLng = base.lng + 0.025;
-      setDropoff(approxLat, approxLng, rawQuery);
-      map.setView([approxLat, approxLng], 14);
+      setDropoff(base.lat + 0.025, base.lng + 0.025, rawQuery);
+      map.setView([base.lat + 0.025, base.lng + 0.025], 14);
     }
   } catch (e) {
     const base = pickupCoords || { lat: 30.0444, lng: 31.2357 };
@@ -331,9 +398,35 @@ function haversineKm(c1, c2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-function calculateFareRules(km) {
-  const ratePerKm = km >= 20 ? 8 : 10;
-  const suggestedFare = Math.round(km * ratePerKm);
+function calculateFareRules(km, carType, trafficMode) {
+  // تقدير زمن الرحلة بالدقائق حسب حالة الطريق
+  const speedKmh = trafficMode === 'fast' ? 55 : (trafficMode === 'heavy' ? 20 : 35);
+  const estimatedMinutes = Math.max(8, Math.round((km / speedKmh) * 60));
+
+  // في المشاوير الطويلة (20 كم فأكثر):
+  // لو الطريق سريع والوقت أقل من 45 دقيقة -> الكيلو ينخفض (9 جنيه للـ VIP، 7 جنيه للعادية)
+  // لو في زحمة أو الوقت 45 دقيقة فأكثر -> الكيلو يرجع بالسعر الكامل (11 جنيه للـ VIP، 8 جنيه للعادية)
+  const isLongTrip = km >= 20;
+  const isSlowOrCongested = trafficMode === 'heavy' || estimatedMinutes >= 45;
+
+  let ratePerKm;
+  if (carType === 'vip') {
+    if (isLongTrip && !isSlowOrCongested && trafficMode === 'fast') {
+      ratePerKm = 9;
+    } else {
+      ratePerKm = 11;
+    }
+  } else {
+    if (isLongTrip && !isSlowOrCongested && trafficMode === 'fast') {
+      ratePerKm = 7;
+    } else {
+      ratePerKm = 8;
+    }
+  }
+
+  // حد أدنى للمشوار القصير عشان العربية تتحرك وتاخد حقها
+  const minTripFare = carType === 'vip' ? 35 : 25;
+  const suggestedFare = Math.max(minTripFare, Math.round(km * ratePerKm));
 
   let maxDiscount = 0;
   if (km >= 20) {
@@ -344,9 +437,11 @@ function calculateFareRules(km) {
     maxDiscount = 10;
   }
 
-  const minAllowedFare = Math.max(ratePerKm, suggestedFare - maxDiscount);
+  const minAllowedFare = Math.max(minTripFare, suggestedFare - maxDiscount);
 
   return {
+    km,
+    estimatedMinutes,
     ratePerKm,
     suggestedFare,
     maxDiscount,
@@ -371,12 +466,16 @@ function calculateAndShowFare() {
   drawRouteLine();
   const straightKm = haversineKm(pickupCoords, dropoffCoords);
   const roadApproxKm = Number(Math.max(1, straightKm * 1.25).toFixed(1));
+  const trafficMode = document.getElementById('trafficSelect').value;
 
-  const rules = calculateFareRules(roadApproxKm);
+  const rules = calculateFareRules(roadApproxKm, currentCarType, trafficMode);
   currentSuggestedFare = rules.suggestedFare;
   currentMinAllowedFare = rules.minAllowedFare;
 
+  document.getElementById('selectedCarLabel').textContent = currentCarType === 'vip' ? 'عربية VIP' : 'عربية عادية';
   document.getElementById('calculatedFare').textContent = rules.suggestedFare;
+  document.getElementById('trafficDetailsText').textContent =
+    `المسافة: ${rules.km} كم • الزمن المتوقع: ~${rules.estimatedMinutes} دقيقة • حساب الكيلو: ${rules.ratePerKm} جنيه`;
   document.getElementById('customFareInput').value = rules.suggestedFare;
   document.getElementById('customFareInput').min = rules.minAllowedFare;
   document.getElementById('discountLimitText').textContent =
@@ -409,12 +508,17 @@ function handleRideButton() {
   const pickup = document.getElementById('pickupInput').value.trim() || 'موقعي الحالي';
   const dropoff = document.getElementById('dropoffInput').value.trim() || 'الوجهة المحددة';
   const fare = validateCustomFare();
+  const carLabel = currentCarType === 'vip' ? 'عربية VIP' : 'عربية عادية';
+  const trafficMode = document.getElementById('trafficSelect').value;
 
   const ride = {
     pickup,
     dropoff,
     pickupCoords,
     dropoffCoords,
+    carType: currentCarType,
+    carLabel,
+    trafficMode,
     suggestedFare: currentSuggestedFare,
     minAllowedFare: currentMinAllowedFare,
     fare,
@@ -423,11 +527,11 @@ function handleRideButton() {
   };
 
   localStorage.setItem('meshwarak_live_ride', JSON.stringify(ride));
-  alert(`تم تأكيد طلب المشوار (${dropoff}) بأجرة ${fare} جنيه بنجاح!`);
+  alert(`تم تأكيد طلب (${carLabel}) بأجرة ${fare} جنيه بنجاح!`);
 }
 
 window.addEventListener('load', initMap);
 </script>
 </body>
-  </html>
+        </html>
   
