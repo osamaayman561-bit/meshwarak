@@ -193,6 +193,9 @@ input:focus, select:focus {
   padding-top: 12px;
   border-top: 1px solid #e2e8f0;
 }
+.support-box.open {
+  display: block;
+}
 .hint {
   font-size: 12px;
   color: #64748b;
@@ -220,21 +223,21 @@ input:focus, select:focus {
 
   <div class="map-wrapper">
     <div id="map"></div>
-    <button type="button" class="btn-reload-map" onclick="refreshMap()">تحديث الخريطة</button>
+    <button type="button" class="btn-reload-map" id="btnReloadMap">تحديث الخريطة</button>
   </div>
 
   <div class="card">
     <label for="pickupInput">موقعي المباشر</label>
     <div class="row">
       <input id="pickupInput" type="text" placeholder="جاري تحديد موقعك المباشر...">
-      <button type="button" class="btn btn-gps" onclick="locateMe()">موقعي</button>
+      <button type="button" class="btn btn-gps" id="btnLocateMe">موقعي</button>
     </div>
     <div class="hint">يتم تحديد موقعك تلقائياً، أو اضغط "موقعي".</div>
 
     <label for="dropoffInput">تحديد الوجهة (أي مكان في مصر)</label>
     <div class="row">
-      <input id="dropoffInput" type="text" placeholder="اكتب أي عنوان أو اضغط على الخريطة" onkeydown="if(event.key==='Enter') searchDestination()">
-      <button type="button" class="btn btn-search" onclick="searchDestination()">بحث</button>
+      <input id="dropoffInput" type="text" placeholder="اكتب أي عنوان أو اضغط على الخريطة">
+      <button type="button" class="btn btn-search" id="btnSearchDest">بحث</button>
     </div>
     <div class="hint">اكتب الوجهة أو اضغط على الخريطة، ثم اضغط طلب المشوار.</div>
 
@@ -243,17 +246,17 @@ input:focus, select:focus {
 
       <label>اختر الوسيلة والتسعيرة المناسبة</label>
       <div class="quotes-grid">
-        <div id="quoteNormal" class="quote-card active" onclick="chooseQuote('normal')">
+        <div id="quoteNormal" class="quote-card active">
           <div class="quote-name">عربية عادية</div>
           <div class="quote-price"><span id="normalFareText">0</span> جنيه</div>
           <div class="quote-sub">أقل من 2020</div>
         </div>
-        <div id="quoteVip" class="quote-card" onclick="chooseQuote('vip')">
+        <div id="quoteVip" class="quote-card">
           <div class="quote-name">عربية VIP</div>
           <div class="quote-price"><span id="vipFareText">0</span> جنيه</div>
           <div class="quote-sub">2020 فأعلى</div>
         </div>
-        <div id="quoteMoto" class="quote-card" onclick="chooseQuote('moto')">
+        <div id="quoteMoto" class="quote-card">
           <div class="quote-name">موتوسيكل</div>
           <div class="quote-price"><span id="motoFareText">0</span> جنيه</div>
           <div class="quote-sub">سريع واقتصادي</div>
@@ -263,12 +266,12 @@ input:focus, select:focus {
       <div id="discountLimitText" class="min-fare-note">أقل سعر مسموح للتفاوض: 0 جنيه</div>
 
       <label for="customFareInput">الأجرة (يمكنك تعديلها في حدود المسموح)</label>
-      <input id="customFareInput" type="number" onchange="validateCustomFare()">
+      <input id="customFareInput" type="number">
     </div>
 
-    <button id="mainActionBtn" type="button" class="btn btn-request" onclick="handleRideButton()">طلب مشوار</button>
+    <button id="mainActionBtn" type="button" class="btn btn-request">طلب مشوار</button>
 
-    <button type="button" class="btn btn-support" onclick="toggleSupportBox()">الدعم والمساعدة</button>
+    <button id="btnSupportToggle" type="button" class="btn btn-support">الدعم والمساعدة</button>
 
     <div id="supportBox" class="support-box">
       <label for="supportIssueType">نوع المشكلة</label>
@@ -284,8 +287,8 @@ input:focus, select:focus {
       <input id="supportNotes" type="text" placeholder="اكتب ملخص سريع للي حصل..." style="margin-bottom:8px;">
 
       <div class="row" style="margin-bottom:0;">
-        <button type="button" class="btn btn-search" style="flex:1;" onclick="sendSupportReport('whatsapp')">إرسال واتساب</button>
-        <button type="button" class="btn btn-gps" style="flex:1;" onclick="sendSupportReport('copy')">نسخ البلاغ</button>
+        <button id="btnSendWhatsapp" type="button" class="btn btn-search" style="flex:1;">إرسال واتساب</button>
+        <button id="btnCopySupport" type="button" class="btn btn-gps" style="flex:1;">نسخ البلاغ</button>
       </div>
     </div>
   </div>
@@ -315,20 +318,93 @@ var tileUrls = [
   'https://mt1.google.com/vt/lyrs=m&hl=ar&x={x}&y={y}&z={z}'
 ];
 
+function toggleSupportBox() {
+  var box = document.getElementById('supportBox');
+  if (!box) return;
+  box.classList.toggle('open');
+  if (box.classList.contains('open')) {
+    box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+
+function buildSupportMessage(roleLabel) {
+  var issueEl = document.getElementById('supportIssueType');
+  var notesEl = document.getElementById('supportNotes');
+  var pickupEl = document.getElementById('pickupInput');
+  var dropoffEl = document.getElementById('dropoffInput');
+  var fareEl = document.getElementById('customFareInput');
+
+  var issue = issueEl ? issueEl.value : 'مشكلة عامة';
+  var notes = (notesEl && notesEl.value.trim()) ? notesEl.value.trim() : 'لا توجد تفاصيل إضافية';
+  var pickup = (pickupEl && pickupEl.value.trim()) ? pickupEl.value.trim() : 'غير محدد';
+  var dropoff = (dropoffEl && dropoffEl.value.trim()) ? dropoffEl.value.trim() : 'غير محدد';
+
+  var savedRide = null;
+  try {
+    savedRide = JSON.parse(localStorage.getItem('meshwarak_live_ride') || 'null');
+  } catch (e) {}
+
+  var fareInfo = fareShown && fareEl && fareEl.value
+    ? (fareEl.value + ' جنيه')
+    : ((savedRide && savedRide.fare) ? (savedRide.fare + ' جنيه') : 'لم يتم التحديد');
+
+  var carInfo = fareShown && quotesData[selectedType]
+    ? quotesData[selectedType].label
+    : ((savedRide && savedRide.carLabel) ? savedRide.carLabel : 'غير محدد');
+
+  var statusInfo = (savedRide && savedRide.status) ? savedRide.status : 'لا توجد رحلة نشطة محفوظة';
+
+  return (
+    'بلاغ دعم - تطبيق مشوارك\n' +
+    'الصفة: ' + roleLabel + '\n' +
+    'نوع المشكلة: ' + issue + '\n' +
+    'الوسيلة: ' + carInfo + '\n' +
+    'الأجرة: ' + fareInfo + '\n' +
+    'الانطلاق: ' + pickup + '\n' +
+    'الوجهة: ' + dropoff + '\n' +
+    'حالة الرحلة: ' + statusInfo + '\n' +
+    'التفاصيل: ' + notes
+  );
+}
+
+function sendSupportReport(channel) {
+  var msg = buildSupportMessage('عميل / راكب');
+  if (channel === 'whatsapp') {
+    var cleanPhone = SUPPORT_WHATSAPP.replace(/\D/g, '');
+    var url = 'https://wa.me/' + cleanPhone + '?text=' + encodeURIComponent(msg);
+    window.open(url, '_blank');
+  } else {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(msg).then(function() {
+        alert('تم نسخ نص البلاغ، يمكنك لصقه وإرساله للدعم.');
+      }).catch(function() {
+        prompt('انسخ نص البلاغ التالي:', msg);
+      });
+    } else {
+      prompt('انسخ نص البلاغ التالي:', msg);
+    }
+  }
+}
+
 function showRadarFallback(msg) {
+  var mapEl = document.getElementById('map');
+  if (!mapEl) return;
   var p = document.getElementById('pickupInput').value || 'القاهرة - مصر';
-  var d = document.getElementById('dropoffInput').value || 'اختر وجهة بالأسفل';
-  document.getElementById('map').innerHTML =
-    '<div class="radar-box" onclick="quickFallbackDestination()">' +
+  var d = document.getElementById('dropoffInput').value || 'اكتب وجهة بالأسفل أو اضغط هنا';
+  mapEl.innerHTML =
+    '<div class="radar-box" id="fallbackMapBox">' +
       '<div style="font-weight:bold;color:#dc2626;font-size:15px;">خريطة مشوارك</div>' +
-      '<div style="font-size:12px;color:#475569;margin:4px 0 8px;">' + (msg || 'جاهز لتحديد الوجهة') + '</div>' +
+      '<div style="font-size:12px;color:#475569;margin:4px 0 8px;">' + (msg || 'اضغط هنا لتحديد وجهة سريعة أو ابحث بالأسفل') + '</div>' +
       '<div style="background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:6px 10px;font-size:12px;margin-bottom:5px;">الانطلاق: ' + p + '</div>' +
       '<div style="background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:6px 10px;font-size:12px;">الوجهة: ' + d + '</div>' +
     '</div>';
-}
 
-function quickFallbackDestination() {
-  setDropoff(pickupCoords.lat + 0.05, pickupCoords.lng + 0.05, 'وجهة محددة على الخريطة');
+  var fb = document.getElementById('fallbackMapBox');
+  if (fb) {
+    fb.addEventListener('click', function() {
+      setDropoff(pickupCoords.lat + 0.05, pickupCoords.lng + 0.05, 'وجهة محددة على الخريطة');
+    });
+  }
 }
 
 function setTiles(url) {
@@ -336,14 +412,18 @@ function setTiles(url) {
     showRadarFallback();
     return;
   }
-  if (tileLayer) map.removeLayer(tileLayer);
-  tilesLoaded = 0;
-  tileLayer = L.tileLayer(url, { maxZoom: 19, attribution: '&copy; OpenStreetMap' });
-  tileLayer.on('tileload', function() { tilesLoaded++; });
-  tileLayer.on('tileerror', function() {
-    if (tilesLoaded === 0) nextTileSource();
-  });
-  tileLayer.addTo(map);
+  try {
+    if (tileLayer) map.removeLayer(tileLayer);
+    tilesLoaded = 0;
+    tileLayer = L.tileLayer(url, { maxZoom: 19, attribution: '&copy; OpenStreetMap' });
+    tileLayer.on('tileload', function() { tilesLoaded++; });
+    tileLayer.on('tileerror', function() {
+      if (tilesLoaded === 0) nextTileSource();
+    });
+    tileLayer.addTo(map);
+  } catch (e) {
+    showRadarFallback();
+  }
 }
 
 function nextTileSource() {
@@ -359,7 +439,7 @@ function nextTileSource() {
 function refreshMap() {
   if (typeof L !== 'undefined' && map) {
     nextTileSource();
-    setTimeout(function() { map.invalidateSize(); }, 200);
+    setTimeout(function() { if (map) map.invalidateSize(); }, 200);
   } else {
     showRadarFallback('تم تحديث عرض الخريطة');
   }
@@ -570,76 +650,4 @@ function chooseQuote(type) {
   document.getElementById('customFareInput').value = chosen.fare;
   document.getElementById('customFareInput').min = chosen.minFare;
   document.getElementById('discountLimitText').textContent =
-    'أقصى نزول مسموح: ' + chosen.maxDiscount + ' جنيه (أقل سعر: ' + chosen.minFare + ' جنيه)';
-}
-
-function buildAllQuotes() {
-  if (!dropoffCoords) {
-    var typed = document.getElementById('dropoffInput').value.trim();
-    if (!typed) {
-      alert('اكتب الوجهة أو اضغط على الخريطة أولاً.');
-      return;
-    }
-    setDropoff(pickupCoords.lat + 0.045, pickupCoords.lng + 0.045, typed);
-  }
-
-  drawRoute();
-  getRoadInfo(pickupCoords, dropoffCoords).then(function(info) {
-    latestRoadKm = info.km;
-    latestMinutes = info.minutes;
-
-    quotesData.normal = calcCategory(latestRoadKm, latestMinutes, 'normal');
-    quotesData.vip = calcCategory(latestRoadKm, latestMinutes, 'vip');
-    quotesData.moto = calcCategory(latestRoadKm, latestMinutes, 'moto');
-
-    document.getElementById('tripSummaryBox').textContent =
-      'المسافة على الطريق: ' + latestRoadKm + ' كم • الزمن المتوقع: ~' + latestMinutes + ' دقيقة';
-    document.getElementById('normalFareText').textContent = quotesData.normal.fare;
-    document.getElementById('vipFareText').textContent = quotesData.vip.fare;
-    document.getElementById('motoFareText').textContent = quotesData.moto.fare;
-
-    chooseQuote(selectedType);
-    document.getElementById('fareSection').style.display = 'block';
-    document.getElementById('mainActionBtn').textContent = 'تأكيد وإرسال الطلب';
-    fareShown = true;
-  });
-}
-
-function validateCustomFare() {
-  var chosen = quotesData[selectedType];
-  var input = document.getElementById('customFareInput');
-  var val = Number(input.value);
-  if (!val || val < chosen.minFare) {
-    alert('أقصى نزول مسموح لهذا المشوار هو أقل سعر (' + chosen.minFare + ' جنيه).');
-    input.value = chosen.minFare;
-    return chosen.minFare;
-  }
-  return val;
-}
-
-function handleRideButton() {
-  if (!fareShown) {
-    buildAllQuotes();
-    return;
-  }
-
-  var pickup = document.getElementById('pickupInput').value.trim() || 'موقعي الحالي';
-  var dropoff = document.getElementById('dropoffInput').value.trim() || 'الوجهة المحددة';
-  var fare = validateCustomFare();
-  var carLabel = quotesData[selectedType].label;
-
-  var ride = {
-    pickup: pickup,
-    dropoff: dropoff,
-    pickupCoords: pickupCoords,
-    dropoffCoords: dropoffCoords,
-    carType: selectedType,
-    carLabel: carLabel,
-    distanceKm: latestRoadKm,
-    estimatedMinutes: latestMinutes,
-    suggestedFare: quotesData[selectedType].fare,
-    minAllowedFare: quotesData[selectedType].minFare,
-    fare: fare,
-    stage: 'pending',
-    status: 'بانتظار قبول الكابتن وبدء التتبع المباشر',
-    driverLocation:
+    'أقصى نزول مسموح: ' + chosen.maxDiscount + ' جنيه (أقل سعر: ' + chosen.minFare + 
