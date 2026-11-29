@@ -117,6 +117,16 @@ input:focus {
   display: none;
   margin: 14px 0;
 }
+.trip-summary {
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 12px;
+  color: #334155;
+  margin-bottom: 10px;
+  font-weight: bold;
+}
 .quotes-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -206,6 +216,8 @@ input:focus {
 
     <!-- تظهر التسعيرتان بعد اختيار المشوار والضغط على طلب -->
     <div id="fareSection" class="fare-section">
+      <div id="tripSummaryBox" class="trip-summary">المسافة الفعلية: 0 كم • الزمن المتوقع: 0 دقيقة</div>
+
       <label>اختر التسعيرة المناسبة</label>
       <div class="quotes-grid">
         <div id="quoteNormal" class="quote-card active" onclick="chooseQuote('normal')">
@@ -235,6 +247,8 @@ let map, currentTileLayer, pickupMarker, dropoffMarker, routeLine;
 let pickupCoords = null;
 let dropoffCoords = null;
 let selectedType = 'normal';
+let latestRoadKm = 1;
+let latestMinutes = 10;
 let quotesData = {
   normal: { fare: 0, minFare: 0, maxDiscount: 0 },
   vip: { fare: 0, minFare: 0, maxDiscount: 0 }
@@ -259,13 +273,11 @@ function applyTileLayer(url) {
     maxZoom: 19,
     attribution: '&copy; OpenStreetMap'
   });
-  currentTileLayer.on('tileload', function() {
+  currentTileLayer.on('tileload', () => {
     loadedTilesCount++;
   });
-  currentTileLayer.on('tileerror', function() {
-    if (loadedTilesCount === 0) {
-      switchTileSource(false);
-    }
+  currentTileLayer.on('tileerror', () => {
+    if (loadedTilesCount === 0) switchTileSource(false);
   });
   currentTileLayer.addTo(map);
 }
@@ -275,9 +287,7 @@ function switchTileSource(manual) {
   tileSourceIndex = (tileSourceIndex + 1) % tileSources.length;
   applyTileLayer(tileSources[tileSourceIndex]);
   map.invalidateSize();
-  if (manual) {
-    setTimeout(() => map.invalidateSize(), 200);
-  }
+  if (manual) setTimeout(() => map.invalidateSize(), 200);
 }
 
 function initMap() {
@@ -295,12 +305,8 @@ function initMap() {
 
   setTimeout(() => map.invalidateSize(), 250);
   setTimeout(() => map.invalidateSize(), 900);
-
-  // لو بعد ثانيتين مفيش أي مربع خريطة اتحمل، يبدّل تلقائياً للمصدر التالي
   setTimeout(() => {
-    if (loadedTilesCount === 0) {
-      switchTileSource(false);
-    }
+    if (loadedTilesCount === 0) switchTileSource(false);
   }, 2200);
 
   map.on('click', async function(e) {
@@ -390,15 +396,15 @@ async function searchDestination() {
       const lng = parseFloat(place.lon);
       const shortName = place.display_name.split(',').slice(0, 3).join(' - ');
       setDropoff(lat, lng, shortName);
-      map.setView([lat, lng], 16);
+      map.setView([lat, lng], 15);
     } else {
       const base = pickupCoords || { lat: 30.0444, lng: 31.2357 };
-      setDropoff(base.lat + 0.025, base.lng + 0.025, rawQuery);
-      map.setView([base.lat + 0.025, base.lng + 0.025], 14);
+      setDropoff(base.lat + 0.045, base.lng + 0.045, rawQuery);
+      map.setView([base.lat + 0.045, base.lng + 0.045], 14);
     }
   } catch (e) {
     const base = pickupCoords || { lat: 30.0444, lng: 31.2357 };
-    setDropoff(base.lat + 0.025, base.lng + 0.025, rawQuery);
+    setDropoff(base.lat + 0.045, base.lng + 0.045, rawQuery);
   }
 }
 
@@ -440,29 +446,35 @@ function haversineKm(c1, c2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-function getAutoTrafficFactor(km) {
-  const hour = new Date().getHours();
-  const isPeakHour = (hour >= 7 && hour <= 10) || (hour >= 15 && hour <= 20);
-  if (km >= 20 && !isPeakHour) {
-    return 'fast';
+async function getRoadDistanceAndMinutes(c1, c2) {
+  const straightKm = haversineKm(c1, c2);
+  try {
+    const url = `https://router.project-osrm.org/route/v1/driving/${c1.lng},${c1.lat};${c2.lng},${c2.lat}?overview=false`;
+    const res = await fetch(url);
+    const data = await res.json();
+    if (data && data.routes && data.routes.length > 0) {
+      const distKm = Number((data.routes[0].distance / 1000).toFixed(1));
+      const mins = Math.max(8, Math.round(data.routes[0].duration / 60));
+      return { km: Math.max(1, distKm), minutes: mins };
+    }
+  } catch (e) {
+    // في حال تعذر الوصول لخادم الطرق، نستخدم تقدير أقرب للطرق الحقيقية
   }
-  if (isPeakHour) {
-    return 'heavy';
-  }
-  return 'normal';
+
+  const approxKm = Number(Math.max(2, straightKm * 1.8).toFixed(1));
+  const approxMins = Math.max(12, Math.round((approxKm / 30) * 60));
+  return { km: approxKm, minutes: approxMins };
 }
 
-function calcSingleCategory(km, type, trafficMode) {
-  const speedKmh = trafficMode === 'fast' ? 55 : (trafficMode === 'heavy' ? 22 : 35);
-  const estimatedMinutes = Math.max(8, Math.round((km / speedKmh) * 60));
+function calcSingleCategory(km, minutes, type) {
   const isLongTrip = km >= 20;
-  const isSlowOrCongested = trafficMode === 'heavy' || estimatedMinutes >= 45;
+  const isSlowOrCongested = minutes >= 45;
 
   let ratePerKm;
   if (type === 'vip') {
-    ratePerKm = (isLongTrip && !isSlowOrCongested && trafficMode === 'fast') ? 9 : 11;
+    ratePerKm = (isLongTrip && !isSlowOrCongested) ? 9 : 11;
   } else {
-    ratePerKm = (isLongTrip && !isSlowOrCongested && trafficMode === 'fast') ? 7 : 8;
+    ratePerKm = (isLongTrip && !isSlowOrCongested) ? 7 : 8;
   }
 
   const minTripFare = type === 'vip' ? 35 : 25;
@@ -493,7 +505,7 @@ function chooseQuote(type) {
     `أقصى نزول مسموح: ${chosen.maxDiscount} جنيه (أقل سعر: ${chosen.minFare} جنيه)`;
 }
 
-function buildBothQuotes() {
+async function buildBothQuotes() {
   if (!pickupCoords) {
     pickupCoords = { lat: 30.0444, lng: 31.2357 };
   }
@@ -504,17 +516,19 @@ function buildBothQuotes() {
       alert('اكتب الوجهة أو اضغط على الخريطة أولاً.');
       return false;
     }
-    setDropoff(pickupCoords.lat + 0.025, pickupCoords.lng + 0.025, typed);
+    setDropoff(pickupCoords.lat + 0.045, pickupCoords.lng + 0.045, typed);
   }
 
   drawRouteLine();
-  const straightKm = haversineKm(pickupCoords, dropoffCoords);
-  const roadApproxKm = Number(Math.max(1, straightKm * 1.25).toFixed(1));
-  const trafficMode = getAutoTrafficFactor(roadApproxKm);
+  const roadInfo = await getRoadDistanceAndMinutes(pickupCoords, dropoffCoords);
+  latestRoadKm = roadInfo.km;
+  latestMinutes = roadInfo.minutes;
 
-  quotesData.normal = calcSingleCategory(roadApproxKm, 'normal', trafficMode);
-  quotesData.vip = calcSingleCategory(roadApproxKm, 'vip', trafficMode);
+  quotesData.normal = calcSingleCategory(latestRoadKm, latestMinutes, 'normal');
+  quotesData.vip = calcSingleCategory(latestRoadKm, latestMinutes, 'vip');
 
+  document.getElementById('tripSummaryBox').textContent =
+    `المسافة على الطريق: ${latestRoadKm} كم • الزمن المتوقع: ~${latestMinutes} دقيقة`;
   document.getElementById('normalFareText').textContent = quotesData.normal.fare;
   document.getElementById('vipFareText').textContent = quotesData.vip.fare;
 
@@ -557,9 +571,12 @@ function handleRideButton() {
     dropoffCoords,
     carType: selectedType,
     carLabel,
+    distanceKm: latestRoadKm,
+    estimatedMinutes: latestMinutes,
     suggestedFare: quotesData[selectedType].fare,
     minAllowedFare: quotesData[selectedType].minFare,
     fare,
+    stage: 'pending',
     status: 'بانتظار قبول الكابتن وبدء التتبع المباشر',
     driverLocation: null
   };
@@ -568,8 +585,5 @@ function handleRideButton() {
   alert(`تم تأكيد طلب (${carLabel}) بأجرة ${fare} جنيه بنجاح!`);
 }
 
-window.addEventListener('load', initMap);
-</script>
-</body>
-  </html>
+window.addEventListener('load
   
