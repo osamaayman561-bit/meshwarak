@@ -39,7 +39,7 @@ h1 {
   margin-bottom: 12px;
 }
 #map {
-  height: 290px;
+  height: 280px;
   width: 100%;
   border-radius: 14px;
   border: 1px solid #cbd5e1;
@@ -120,8 +120,8 @@ h1 {
   background-color: #dc2626;
   color: #ffffff;
 }
-.btn-track {
-  background-color: #dc2626;
+.btn-nav {
+  background-color: #0f172a;
   color: #ffffff;
   display: none;
 }
@@ -174,8 +174,8 @@ h1 {
 
       <div class="status-box" id="statusText">بانتظار قبول الكابتن</div>
 
-      <button type="button" id="acceptBtn" class="btn btn-accept" onclick="acceptRide()">قبول المشوار</button>
-      <button type="button" id="trackBtn" class="btn btn-track" onclick="startTracking()">بدء التحرك والتتبع</button>
+      <button type="button" id="acceptBtn" class="btn btn-accept" onclick="acceptAndStart()">قبول المشوار والبدء</button>
+      <button type="button" id="navBtn" class="btn btn-nav" onclick="openNavigation()">فتح اللوكيشن / الملاحة</button>
     </div>
 
     <button type="button" class="btn btn-secondary" onclick="loadRide()">تحديث الطلبات</button>
@@ -259,9 +259,9 @@ function loadRide() {
   document.getElementById('fareText').textContent = currentRide.fare || 0;
   document.getElementById('statusText').textContent = currentRide.status || 'بانتظار قبول الكابتن';
 
-  const isAccepted = currentRide.status && currentRide.status.includes('تم قبول');
+  const isAccepted = currentRide.status && (currentRide.status.includes('تم قبول') || currentRide.status.includes('في الطريق') || currentRide.status.includes('وصل'));
   document.getElementById('acceptBtn').style.display = isAccepted ? 'none' : 'block';
-  document.getElementById('trackBtn').style.display = isAccepted ? 'block' : 'none';
+  document.getElementById('navBtn').style.display = isAccepted ? 'block' : 'none';
 
   renderRideOnMap();
 }
@@ -303,29 +303,34 @@ function renderRideOnMap() {
   map.invalidateSize();
 }
 
-function acceptRide() {
-  if (!currentRide) return;
-  currentRide.status = 'تم قبول المشوار • الكابتن يستعد للتحرك';
+function openNavigation() {
+  if (!currentRide || !currentRide.pickupCoords) return;
+  const p = currentRide.pickupCoords;
+  const d = currentRide.dropoffCoords;
+  let url = `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}&travelmode=driving`;
+  if (d && d.lat && d.lng) {
+    url = `https://www.google.com/maps/dir/?api=1&origin=${p.lat},${p.lng}&destination=${d.lat},${d.lng}&travelmode=driving`;
+  }
+  window.open(url, '_blank');
+}
+
+function acceptAndStart() {
+  if (!currentRide || !currentRide.pickupCoords) return;
+
+  currentRide.status = 'تم قبول المشوار • الكابتن في الطريق إليك الآن...';
   localStorage.setItem('meshwarak_live_ride', JSON.stringify(currentRide));
 
   document.getElementById('statusText').textContent = currentRide.status;
   document.getElementById('acceptBtn').style.display = 'none';
-  document.getElementById('trackBtn').style.display = 'block';
-  alert('تم قبول المشوار بنجاح! اضغط "بدء التحرك والتتبع" لمتابعة الحركة.');
-}
+  document.getElementById('navBtn').style.display = 'block';
 
-function startTracking() {
-  if (!currentRide || !currentRide.pickupCoords) return;
+  // بدء حركة التتبع على الخريطة
   if (trackingTimer) clearInterval(trackingTimer);
-
   const target = currentRide.pickupCoords;
   let lat = currentRide.driverLocation ? currentRide.driverLocation.lat : target.lat - 0.008;
   let lng = currentRide.driverLocation ? currentRide.driverLocation.lng : target.lng - 0.008;
   let step = 0;
   const totalSteps = 10;
-
-  currentRide.status = 'الكابتن في الطريق إليك الآن...';
-  document.getElementById('statusText').textContent = currentRide.status;
 
   trackingTimer = setInterval(() => {
     step++;
@@ -334,7 +339,6 @@ function startTracking() {
     const currentLng = lng + (target.lng - lng) * progress;
 
     currentRide.driverLocation = { lat: currentLat, lng: currentLng };
-
     if (driverMarker) {
       driverMarker.setLatLng([currentLat, currentLng]);
     }
@@ -348,6 +352,9 @@ function startTracking() {
 
     localStorage.setItem('meshwarak_live_ride', JSON.stringify(currentRide));
   }, 900);
+
+  // فتح اللوكيشن / الملاحة مباشرة للتمشي على الطريق
+  openNavigation();
 }
 
 window.addEventListener('load', initMap);
