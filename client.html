@@ -449,4 +449,127 @@ function getAutoTrafficFactor(km) {
   if (isPeakHour) {
     return 'heavy';
   }
+  return 'normal';
+}
+
+function calcSingleCategory(km, type, trafficMode) {
+  const speedKmh = trafficMode === 'fast' ? 55 : (trafficMode === 'heavy' ? 22 : 35);
+  const estimatedMinutes = Math.max(8, Math.round((km / speedKmh) * 60));
+  const isLongTrip = km >= 20;
+  const isSlowOrCongested = trafficMode === 'heavy' || estimatedMinutes >= 45;
+
+  let ratePerKm;
+  if (type === 'vip') {
+    ratePerKm = (isLongTrip && !isSlowOrCongested && trafficMode === 'fast') ? 9 : 11;
+  } else {
+    ratePerKm = (isLongTrip && !isSlowOrCongested && trafficMode === 'fast') ? 7 : 8;
+  }
+
+  const minTripFare = type === 'vip' ? 35 : 25;
+  const fare = Math.max(minTripFare, Math.round(km * ratePerKm));
+
+  let maxDiscount = 0;
+  if (km >= 20) {
+    maxDiscount = 50;
+  } else if (km >= 10) {
+    maxDiscount = 20;
+  } else {
+    maxDiscount = 10;
+  }
+
+  const minFare = Math.max(minTripFare, fare - maxDiscount);
+  return { fare, minFare, maxDiscount };
+}
+
+function chooseQuote(type) {
+  selectedType = type;
+  document.getElementById('quoteNormal').classList.toggle('active', type === 'normal');
+  document.getElementById('quoteVip').classList.toggle('active', type === 'vip');
+
+  const chosen = quotesData[type];
+  document.getElementById('customFareInput').value = chosen.fare;
+  document.getElementById('customFareInput').min = chosen.minFare;
+  document.getElementById('discountLimitText').textContent =
+    `أقصى نزول مسموح: ${chosen.maxDiscount} جنيه (أقل سعر: ${chosen.minFare} جنيه)`;
+}
+
+function buildBothQuotes() {
+  if (!pickupCoords) {
+    pickupCoords = { lat: 30.0444, lng: 31.2357 };
+  }
+
+  if (!dropoffCoords) {
+    const typed = document.getElementById('dropoffInput').value.trim();
+    if (!typed) {
+      alert('اكتب الوجهة أو اضغط على الخريطة أولاً.');
+      return false;
+    }
+    setDropoff(pickupCoords.lat + 0.025, pickupCoords.lng + 0.025, typed);
+  }
+
+  drawRouteLine();
+  const straightKm = haversineKm(pickupCoords, dropoffCoords);
+  const roadApproxKm = Number(Math.max(1, straightKm * 1.25).toFixed(1));
+  const trafficMode = getAutoTrafficFactor(roadApproxKm);
+
+  quotesData.normal = calcSingleCategory(roadApproxKm, 'normal', trafficMode);
+  quotesData.vip = calcSingleCategory(roadApproxKm, 'vip', trafficMode);
+
+  document.getElementById('normalFareText').textContent = quotesData.normal.fare;
+  document.getElementById('vipFareText').textContent = quotesData.vip.fare;
+
+  chooseQuote(selectedType);
+
+  document.getElementById('fareSection').style.display = 'block';
+  document.getElementById('mainActionBtn').textContent = 'تأكيد وإرسال الطلب';
+  fareShown = true;
+  return true;
+}
+
+function validateCustomFare() {
+  const chosen = quotesData[selectedType];
+  const input = document.getElementById('customFareInput');
+  let val = Number(input.value);
+
+  if (!val || val < chosen.minFare) {
+    alert(`أقصى نزول مسموح لهذا المشوار هو أقل سعر (${chosen.minFare} جنيه).`);
+    input.value = chosen.minFare;
+    return chosen.minFare;
+  }
+  return val;
+}
+
+function handleRideButton() {
+  if (!fareShown) {
+    buildBothQuotes();
+    return;
+  }
+
+  const pickup = document.getElementById('pickupInput').value.trim() || 'موقعي الحالي';
+  const dropoff = document.getElementById('dropoffInput').value.trim() || 'الوجهة المحددة';
+  const fare = validateCustomFare();
+  const carLabel = selectedType === 'vip' ? 'عربية VIP' : 'عربية عادية';
+
+  const ride = {
+    pickup,
+    dropoff,
+    pickupCoords,
+    dropoffCoords,
+    carType: selectedType,
+    carLabel,
+    suggestedFare: quotesData[selectedType].fare,
+    minAllowedFare: quotesData[selectedType].minFare,
+    fare,
+    status: 'بانتظار قبول الكابتن وبدء التتبع المباشر',
+    driverLocation: null
+  };
+
+  localStorage.setItem('meshwarak_live_ride', JSON.stringify(ride));
+  alert(`تم تأكيد طلب (${carLabel}) بأجرة ${fare} جنيه بنجاح!`);
+}
+
+window.addEventListener('load', initMap);
+</script>
+</body>
+  </html>
   
