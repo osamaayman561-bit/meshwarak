@@ -82,7 +82,7 @@ label {
   gap: 8px;
   margin-bottom: 8px;
 }
-input {
+input, select {
   width: 100%;
   padding: 10px;
   border-radius: 8px;
@@ -92,7 +92,7 @@ input {
   color: #0f172a;
   border: 1px solid #cbd5e1;
 }
-input:focus {
+input:focus, select:focus {
   outline: none;
   border-color: #dc2626;
 }
@@ -180,6 +180,19 @@ input:focus {
   font-size: 16px;
   margin-top: 6px;
 }
+.btn-support {
+  background-color: #f1f5f9;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  width: 100%;
+  margin-top: 8px;
+}
+.support-box {
+  display: none;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #e2e8f0;
+}
 .hint {
   font-size: 12px;
   color: #64748b;
@@ -254,10 +267,33 @@ input:focus {
     </div>
 
     <button id="mainActionBtn" type="button" class="btn btn-request" onclick="handleRideButton()">طلب مشوار</button>
+
+    <button type="button" class="btn btn-support" onclick="toggleSupportBox()">الدعم والمساعدة</button>
+
+    <div id="supportBox" class="support-box">
+      <label for="supportIssueType">نوع المشكلة</label>
+      <select id="supportIssueType" style="margin-bottom:8px;">
+        <option value="مشكلة في الأجرة أو التسعيرة">مشكلة في الأجرة أو التسعيرة</option>
+        <option value="تأخير أو عدم استجابة">تأخير أو عدم استجابة</option>
+        <option value="مشكلة مع الكابتن">مشكلة مع الكابتن</option>
+        <option value="نسيان غرض أو ملاحظة على الرحلة">نسيان غرض أو ملاحظة على الرحلة</option>
+        <option value="مشكلة تقنية في الخريطة أو الطلب">مشكلة تقنية في الخريطة أو الطلب</option>
+      </select>
+
+      <label for="supportNotes">تفاصيل إضافية (اختياري)</label>
+      <input id="supportNotes" type="text" placeholder="اكتب ملخص سريع للي حصل..." style="margin-bottom:8px;">
+
+      <div class="row" style="margin-bottom:0;">
+        <button type="button" class="btn btn-search" style="flex:1;" onclick="sendSupportReport('whatsapp')">إرسال واتساب</button>
+        <button type="button" class="btn btn-gps" style="flex:1;" onclick="sendSupportReport('copy')">نسخ البلاغ</button>
+      </div>
+    </div>
   </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
+var SUPPORT_WHATSAPP = '201000000000'; // غيّر الرقم لرقمك بصيغة 201xxxxxxxxx
+
 var map, tileLayer, pickupMarker, dropoffMarker, routeLine;
 var pickupCoords = { lat: 30.0444, lng: 31.2357 };
 var dropoffCoords = null;
@@ -606,17 +642,4 @@ function handleRideButton() {
     fare: fare,
     stage: 'pending',
     status: 'بانتظار قبول الكابتن وبدء التتبع المباشر',
-    driverLocation: null
-  };
-
-  localStorage.setItem('meshwarak_live_ride', JSON.stringify(ride));
-  alert('تم تأكيد طلب (' + carLabel + ') بأجرة ' + fare + ' جنيه بنجاح!');
-}
-
-window.addEventListener('load', function() {
-  initMap();
-  locateMe();
-});
-</script>
-</body>
-</html>
+    driverLocation:
