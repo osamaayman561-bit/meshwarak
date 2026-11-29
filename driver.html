@@ -39,7 +39,7 @@ h1 {
   margin-bottom: 12px;
 }
 #map {
-  height: 280px;
+  height: 270px;
   width: 100%;
   border-radius: 14px;
   border: 1px solid #cbd5e1;
@@ -68,6 +68,46 @@ h1 {
   margin-bottom: 12px;
   border: 1px solid #e2e8f0;
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+.availability-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.availability-label {
+  font-size: 15px;
+  font-weight: bold;
+  color: #0f172a;
+}
+.availability-sub {
+  font-size: 12px;
+  color: #64748b;
+  margin-top: 3px;
+}
+.toggle-group {
+  display: flex;
+  gap: 8px;
+}
+.btn-mode {
+  padding: 10px 16px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: bold;
+  cursor: pointer;
+  border: 1.5px solid #cbd5e1;
+  background-color: #ffffff;
+  color: #0f172a;
+}
+.btn-mode.active-online {
+  background-color: #dc2626;
+  color: #ffffff;
+  border-color: #dc2626;
+}
+.btn-mode.active-offline {
+  background-color: #0f172a;
+  color: #ffffff;
+  border-color: #0f172a;
 }
 .badge {
   display: inline-block;
@@ -125,6 +165,11 @@ h1 {
   color: #ffffff;
   display: none;
 }
+.btn-finish {
+  background-color: #dc2626;
+  color: #ffffff;
+  display: none;
+}
 .btn-secondary {
   background-color: #ffffff;
   color: #0f172a;
@@ -135,6 +180,7 @@ h1 {
   padding: 20px 10px;
   color: #64748b;
   font-size: 14px;
+  line-height: 1.6;
 }
 </style>
 </head>
@@ -144,6 +190,20 @@ h1 {
     <a href="index.html" class="btn-back">الرئيسية</a>
   </div>
 
+  <!-- حالة الكابتن: نشط أو مغلق -->
+  <div class="card">
+    <div class="availability-box">
+      <div>
+        <div class="availability-label" id="modeTitle">حالة الكابتن: مغلق</div>
+        <div class="availability-sub" id="modeSub">اضغط "نشط" لبدء استقبال الطلبات</div>
+      </div>
+      <div class="toggle-group">
+        <button type="button" id="btnActive" class="btn-mode" onclick="setDriverMode(true)">نشط</button>
+        <button type="button" id="btnClosed" class="btn-mode active-offline" onclick="setDriverMode(false)">مغلق</button>
+      </div>
+    </div>
+  </div>
+
   <div class="map-wrapper">
     <div id="map"></div>
     <button type="button" class="btn-reload-map" onclick="switchTileSource(true)">تحديث الخريطة</button>
@@ -151,7 +211,7 @@ h1 {
 
   <div class="card" id="rideCard">
     <div id="emptyBox" class="empty-state">
-      لا توجد طلبات حالية الآن. افتح صفحة العميل واطلب مشواراً ثم اضغط "تحديث الطلبات".
+      أنت الآن في وضع مغلق ولا تستقبل طلبات. اضغط "نشط" لبدء استقبال الطلبات.
     </div>
 
     <div id="activeRideBox" style="display:none;">
@@ -176,6 +236,7 @@ h1 {
 
       <button type="button" id="acceptBtn" class="btn btn-accept" onclick="acceptAndStart()">قبول المشوار والبدء</button>
       <button type="button" id="navBtn" class="btn btn-nav" onclick="openNavigation()">فتح اللوكيشن / الملاحة</button>
+      <button type="button" id="finishBtn" class="btn btn-finish" onclick="finishRide()">إنهاء الرحلة</button>
     </div>
 
     <button type="button" class="btn btn-secondary" onclick="loadRide()">تحديث الطلبات</button>
@@ -185,6 +246,7 @@ h1 {
 <script>
 let map, currentTileLayer, pickupMarker, dropoffMarker, driverMarker, routeLine, trackingTimer;
 let currentRide = null;
+let isDriverActive = false;
 let tileSourceIndex = 0;
 let loadedTilesCount = 0;
 
@@ -233,131 +295,10 @@ function initMap() {
     if (loadedTilesCount === 0) switchTileSource(false);
   }, 2200);
 
-  loadRide();
+  const savedMode = localStorage.getItem('meshwarak_driver_active');
+  setDriverMode(savedMode === 'true');
 }
 
-function loadRide() {
-  if (trackingTimer) {
-    clearInterval(trackingTimer);
-    trackingTimer = null;
-  }
-
-  const raw = localStorage.getItem('meshwarak_live_ride');
-  if (!raw) {
-    document.getElementById('emptyBox').style.display = 'block';
-    document.getElementById('activeRideBox').style.display = 'none';
-    return;
-  }
-
-  currentRide = JSON.parse(raw);
-  document.getElementById('emptyBox').style.display = 'none';
-  document.getElementById('activeRideBox').style.display = 'block';
-
-  document.getElementById('carTypeBadge').textContent = currentRide.carLabel || 'عربية عادية';
-  document.getElementById('pickupText').textContent = currentRide.pickup || 'موقع العميل';
-  document.getElementById('dropoffText').textContent = currentRide.dropoff || 'الوجهة';
-  document.getElementById('fareText').textContent = currentRide.fare || 0;
-  document.getElementById('statusText').textContent = currentRide.status || 'بانتظار قبول الكابتن';
-
-  const isAccepted = currentRide.status && (currentRide.status.includes('تم قبول') || currentRide.status.includes('في الطريق') || currentRide.status.includes('وصل'));
-  document.getElementById('acceptBtn').style.display = isAccepted ? 'none' : 'block';
-  document.getElementById('navBtn').style.display = isAccepted ? 'block' : 'none';
-
-  renderRideOnMap();
-}
-
-function renderRideOnMap() {
-  if (!map || !currentRide || !currentRide.pickupCoords) return;
-
-  const p = currentRide.pickupCoords;
-  if (!pickupMarker) {
-    pickupMarker = L.marker([p.lat, p.lng]).addTo(map).bindPopup('موقع العميل');
-  } else {
-    pickupMarker.setLatLng([p.lat, p.lng]);
-  }
-
-  if (currentRide.dropoffCoords) {
-    const d = currentRide.dropoffCoords;
-    if (!dropoffMarker) {
-      dropoffMarker = L.marker([d.lat, d.lng]).addTo(map).bindPopup('الوجهة');
-    } else {
-      dropoffMarker.setLatLng([d.lat, d.lng]);
-    }
-
-    if (routeLine) map.removeLayer(routeLine);
-    routeLine = L.polyline([[p.lat, p.lng], [d.lat, d.lng]], {
-      color: '#dc2626',
-      weight: 4,
-      dashArray: '6, 6'
-    }).addTo(map);
-  }
-
-  const startDriver = currentRide.driverLocation || { lat: p.lat - 0.008, lng: p.lng - 0.008 };
-  if (!driverMarker) {
-    driverMarker = L.marker([startDriver.lat, startDriver.lng]).addTo(map).bindPopup('موقع الكابتن').openPopup();
-  } else {
-    driverMarker.setLatLng([startDriver.lat, startDriver.lng]);
-  }
-
-  map.setView([p.lat, p.lng], 14);
-  map.invalidateSize();
-}
-
-function openNavigation() {
-  if (!currentRide || !currentRide.pickupCoords) return;
-  const p = currentRide.pickupCoords;
-  const d = currentRide.dropoffCoords;
-  let url = `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}&travelmode=driving`;
-  if (d && d.lat && d.lng) {
-    url = `https://www.google.com/maps/dir/?api=1&origin=${p.lat},${p.lng}&destination=${d.lat},${d.lng}&travelmode=driving`;
-  }
-  window.open(url, '_blank');
-}
-
-function acceptAndStart() {
-  if (!currentRide || !currentRide.pickupCoords) return;
-
-  currentRide.status = 'تم قبول المشوار • الكابتن في الطريق إليك الآن...';
-  localStorage.setItem('meshwarak_live_ride', JSON.stringify(currentRide));
-
-  document.getElementById('statusText').textContent = currentRide.status;
-  document.getElementById('acceptBtn').style.display = 'none';
-  document.getElementById('navBtn').style.display = 'block';
-
-  // بدء حركة التتبع على الخريطة
-  if (trackingTimer) clearInterval(trackingTimer);
-  const target = currentRide.pickupCoords;
-  let lat = currentRide.driverLocation ? currentRide.driverLocation.lat : target.lat - 0.008;
-  let lng = currentRide.driverLocation ? currentRide.driverLocation.lng : target.lng - 0.008;
-  let step = 0;
-  const totalSteps = 10;
-
-  trackingTimer = setInterval(() => {
-    step++;
-    const progress = step / totalSteps;
-    const currentLat = lat + (target.lat - lat) * progress;
-    const currentLng = lng + (target.lng - lng) * progress;
-
-    currentRide.driverLocation = { lat: currentLat, lng: currentLng };
-    if (driverMarker) {
-      driverMarker.setLatLng([currentLat, currentLng]);
-    }
-    map.panTo([currentLat, currentLng]);
-
-    if (step >= totalSteps) {
-      clearInterval(trackingTimer);
-      currentRide.status = 'الكابتن وصل إلى موقع العميل';
-      document.getElementById('statusText').textContent = currentRide.status;
-    }
-
-    localStorage.setItem('meshwarak_live_ride', JSON.stringify(currentRide));
-  }, 900);
-
-  // فتح اللوكيشن / الملاحة مباشرة للتمشي على الطريق
-  openNavigation();
-}
-
-window.addEventListener('load', initMap);
-</script>
-</body>
-</html>
+function setDriverMode(active) {
+  isDriverActive = Boolean(active);
+  
